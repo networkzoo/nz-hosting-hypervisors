@@ -7,12 +7,17 @@ import logging
 import smtplib
 import time
 from email.message import EmailMessage
+from urllib.parse import quote
 
 import httpx
 
 from .config import Config
 
 log = logging.getLogger("alerts")
+
+# Proxmox console route to a node's Updates tab (same pattern the dashboard page uses; tab ids can
+# differ between Proxmox versions).
+PVE_UPDATES_HASH = ":4:31::::7::"
 
 TITLES = {"down": "DOWN", "stale": "UPDATE OVERDUE", "recovered": "OK"}
 TEAMS_COLOUR = {"down": "Attention", "stale": "Warning", "recovered": "Good"}
@@ -38,6 +43,10 @@ class AlertEngine:
         self.alerted: set[str] = set()      # keys currently in alert state
         self.last_alert: dict[str, float] = {}
         self.first_alert: dict[str, float] = {}
+        # Where an alert's buttons should go: the same address as the page's "Open" button.
+        self.links = {c.name: (c.link or c.url) for c in cfg.clusters}
+        self.consoles = {c.name: (c.url, c.type) for c in cfg.clusters}
+        self.first_online: dict[str, str] = {}    # cluster -> an online node, for the Updates deep link
 
     def checks(self, cluster: str, result: dict) -> dict:
         """key -> (ok, kind when not ok, message when not ok, message on recovery)."""
@@ -64,8 +73,26 @@ class AlertEngine:
         return [{"key": key, "text": down_msg, "warn": kind == "stale"}
                 for key, (ok, kind, down_msg, _) in self.checks(cluster, result).items() if not ok]
 
+    def actions(self, kind: str, cluster: str | None) -> list[tuple[str, str]]:
+        """[(button title, url)] for an alert card/email: open the cluster, and for overdue updates the
+        node's Updates page. Empty when the cluster isn't one we know (e.g. a TEST alert)."""
+        out = []
+        link = self.links.get(cluster or "")
+        if link:
+            out.append((f"Open {cluster}", link))
+        url, ctype = self.consoles.get(cluster or "", ("", ""))
+        node = self.first_online.get(cluster or "")
+        if kind == "stale" and ctype == "proxmox" and url and node:
+            out.append((f"Updates page ({node})", f"{url}/#v1:0:=node%2F{quote(node, safe='')}{PVE_UPDATES_HASH}"))
+        if link and self.cfg.dashboard_url:
+            out.append(("Open dashboard", self.cfg.dashboard_url))
+        return out
+
     async def evaluate(self, cluster: str, result: dict):
         now = time.time()
+        online = [n["name"] for n in result.get("nodes", []) if n.get("online")]
+        if online:
+            self.first_online[cluster] = online[0]
         for key, (ok, kind, down_msg, up_msg) in self.checks(cluster, result).items():
             if ok:
                 self.fails[key] = 0
@@ -100,8 +127,9 @@ class AlertEngine:
         except Exception:  # noqa: BLE001 - alert delivery must not kill the poller
             log.exception("alert delivery failed")
 
-    def webhook_payload(self, kind: str, message: str) -> dict:
+    def webhook_payload(self, kind: str, message: str, cluster: str | None = None) -> dict:
         title = f"[{TITLES.get(kind, kind.upper())}] {message}"
+        actions = self.actions(kind, cluster)
         if self.cfg.webhook_format == "teams":
             # Teams "Workflows" webhooks expect a message wrapping an Adaptive Card.
             body = [
@@ -126,23 +154,26 @@ class AlertEngine:
                     "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
                     "type": "AdaptiveCard", "version": "1.4",
                     "body": body, **card_extra,
+                    **({"actions": [{"type": "Action.OpenUrl", "title": t, "url": u} for t, u in actions]}
+                       if actions else {}),
                 },
             }]}
-        return {"text": title}   # Slack / Mattermost style
+        return {"text": title + "".join(f"\n{t}: {u}" for t, u in actions)}   # Slack / Mattermost style
 
     async def _send(self, kind: str, cluster: str, message: str):
         subject = f"[{TITLES.get(kind, kind.upper())}] {message}"
         s = self.cfg.smtp
         errors = []
+        links = "".join(f"\n{t}: {u}" for t, u in self.actions(kind, cluster))
         if s.host and s.to:
             try:
-                await asyncio.to_thread(self._smtp, subject, message)
+                await asyncio.to_thread(self._smtp, subject, message + ("\n" + links if links else ""))
             except Exception as e:  # noqa: BLE001
                 errors.append(f"email: {e}")
         if self.cfg.webhook_url:
             try:
                 async with httpx.AsyncClient(timeout=10) as c:
-                    r = await c.post(self.cfg.webhook_url, json=self.webhook_payload(kind, message))
+                    r = await c.post(self.cfg.webhook_url, json=self.webhook_payload(kind, message, cluster))
                     r.raise_for_status()
             except Exception as e:  # noqa: BLE001
                 errors.append(f"webhook: {e}")

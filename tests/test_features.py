@@ -323,3 +323,61 @@ def test_silence_api_roundtrip_shows_in_clusters(monkeypatch):
     assert c.get("/api/clusters").json()[0]["problems"][0]["silenced_until"] == EventDB.FOREVER
     assert c.post("/api/unsilence", json={"key": "c|node|n1"}, headers=h).json()["ok"]
     assert c.get("/api/clusters").json()[0]["problems"][0]["silenced_until"] is None
+
+
+# ---------- link buttons on alerts ----------
+def link_cfg(**kw):
+    cfg = Config(webhook_format="teams", **kw)
+    cfg.clusters = [ClusterConfig("St550", "proxmox", "https://172.16.124.11:8006", link="https://sso.example/st550"),
+                    ClusterConfig("Plain", "proxmox", "https://10.0.0.5:8006"),
+                    ClusterConfig("Scale1", "scale", "https://s1")]
+    return cfg
+
+
+def card_of(eng, kind, cluster):
+    return eng.webhook_payload(kind, "m", cluster)["attachments"][0]["content"]
+
+
+def test_cards_get_an_open_button_using_the_page_link_or_the_url():
+    eng = AlertEngine(link_cfg(), EventDB(":memory:"))
+    a = card_of(eng, "down", "St550")["actions"]
+    assert a == [{"type": "Action.OpenUrl", "title": "Open St550", "url": "https://sso.example/st550"}]   # SSO link wins
+    assert card_of(eng, "down", "Plain")["actions"][0]["url"] == "https://10.0.0.5:8006"                    # else the cluster URL
+    assert card_of(eng, "recovered", "St550")["actions"][0]["title"] == "Open St550"
+
+
+def test_overdue_cards_also_link_to_the_nodes_updates_page_and_down_cards_do_not():
+    eng = AlertEngine(link_cfg(), EventDB(":memory:"))
+    assert [x["title"] for x in card_of(eng, "stale", "St550")["actions"]] == ["Open St550"]   # no node known yet
+    eng.first_online["St550"] = "st550"
+    acts = card_of(eng, "stale", "St550")["actions"]
+    assert [x["title"] for x in acts] == ["Open St550", "Updates page (st550)"]
+    assert acts[1]["url"] == "https://172.16.124.11:8006/#v1:0:=node%2Fst550:4:31::::7::"          # matches the page's pattern
+    assert [x["title"] for x in card_of(eng, "down", "St550")["actions"]] == ["Open St550"]
+    eng.first_online["Plain"] = "node/with space"
+    assert card_of(eng, "stale", "Plain")["actions"][1]["url"].endswith("#v1:0:=node%2Fnode%2Fwith%20space:4:31::::7::")
+
+
+async def test_evaluate_remembers_an_online_node_for_the_updates_link():
+    eng = AlertEngine(link_cfg(), EventDB(":memory:"), lambda *a: asyncio.sleep(0))
+    await eng.evaluate("St550", {"reachable": True, "nodes": [{"name": "pve2", "online": False}, {"name": "pve1", "online": True}]})
+    assert eng.first_online["St550"] == "pve1"
+
+
+def test_unknown_cluster_and_dashboard_link():
+    eng = AlertEngine(link_cfg(dashboard_url="https://dash.example"), EventDB(":memory:"))
+    assert "actions" not in card_of(eng, "down", "TEST")                                           # e.g. a plain test alert
+    assert [x["title"] for x in card_of(eng, "down", "Plain")["actions"]] == ["Open Plain", "Open dashboard"]
+    assert "actions" not in card_of(AlertEngine(link_cfg(), EventDB(":memory:")), "down", None)
+
+
+def test_text_webhook_lists_the_links_and_email_body_includes_them(monkeypatch):
+    cfg = link_cfg(); cfg.webhook_format = "text"
+    eng = AlertEngine(cfg, EventDB(":memory:"))
+    assert eng.webhook_payload("down", "boom", "St550")["text"] == "[DOWN] boom\nOpen St550: https://sso.example/st550"
+    assert eng.webhook_payload("down", "boom", "TEST")["text"] == "[DOWN] boom"
+    cfg.smtp.host, cfg.smtp.to = "smtp.invalid", ["a@b.c"]
+    got = {}
+    monkeypatch.setattr(eng, "_smtp", lambda subject, body: got.update(subject=subject, body=body))
+    asyncio.run(eng._send("down", "St550", "St550: node pve2 is offline"))
+    assert got["body"].startswith("St550: node pve2 is offline") and "Open St550: https://sso.example/st550" in got["body"]

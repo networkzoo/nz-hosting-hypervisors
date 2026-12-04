@@ -48,7 +48,7 @@ tells you in **Teams** and/or **email** when something goes wrong.
 | Add / remove / rename a cluster, fix a secret | `python3 deploy/cluster_config.py add\|remove\|rename\|set-secret ...` ([guide](docs/clusters.md)) |
 | Check config and secrets | `python3 deploy/cluster_config.py check` |
 | Store any secret (SMTP password, Teams URL) | `python3 deploy/cluster_config.py set-env NAME` |
-| Send a test alert | `docker compose exec dashboard python -m app.testalert` (`--delay 30`, `--kind down\|stale`) |
+| Send a test alert | `docker compose exec dashboard python -m app.testalert` (`--delay 30`, `--kind down\|stale`, `--cluster NAME` to test with that cluster's real buttons) |
 | Reset the web password | `deploy/set-password.sh admin && docker compose restart caddy` |
 | See logs | `docker compose logs -f dashboard` |
 
@@ -63,6 +63,7 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 | `alerts.stale_days` | Proxmox: alert when no update seen for N days (0 = off); per cluster `stale_days:` overrides | 30 |
 | `alerts.stale_reminder_days` | repeat the overdue alert this often | 7 |
 | `alerts.webhook_url_env`, `alerts.webhook_format` | Teams (or Slack-style) webhook; `teams` or `text` | `text` |
+| `alerts.dashboard_url` | adds an "Open dashboard" button/link to alerts | none |
 | `alerts.teams_mention` | account(s) to @mention on DOWN/overdue Teams cards | none |
 | `alerts.smtp.*` | `host, port, starttls, username, password_env, from, to` (`to` may be one address or several, comma-separated) | none |
 | `deadman_url_env` | Healthchecks ping URL variable (top level) | none |
@@ -76,6 +77,9 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 ## Alerts
 - **What triggers one:** node offline, cluster unreachable, Scale drive unhealthy (each after `fail_threshold` checks); a
   Proxmox cluster with no update seen for `stale_days`.
+- **Buttons / links:** every alert carries **Open <cluster>** (the same address as the page's Open button: your SSO `link`, else the
+  cluster `url`). Overdue-update alerts for Proxmox also get **Updates page (<node>)**, which jumps to that node's Updates tab.
+  Email and text webhooks list the same links. `alerts.dashboard_url` adds an "Open dashboard" link.
 - **Reminders:** a problem that stays down re-alerts every `repeat_hours` ("still down after 3h"). Reminders are not added
   to the history list. Overdue-update reminders repeat every `stale_reminder_days`.
 - **Silence:** on the **Active problems** list choose *Silence…* (1h / 4h / 24h / 7d / until fixed). A silenced problem

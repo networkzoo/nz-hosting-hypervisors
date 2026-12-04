@@ -5,6 +5,7 @@ import os
 import sys
 
 from .alerts import AlertEngine
+from .collectors import poll
 from .config import load_config
 from .store import EventDB
 
@@ -12,6 +13,7 @@ from .store import EventDB
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--delay", type=int, default=0, help="wait this many seconds first (lock your phone and watch)")
+    ap.add_argument("--cluster", help="send the test as this cluster, so the card carries its real Open/Updates buttons")
     ap.add_argument("--kind", choices=["down", "stale", "both"], default="both", help="which kind of test to send")
     args = ap.parse_args()
     cfg = load_config(os.environ.get("CONFIG", "config.yaml"))
@@ -30,13 +32,24 @@ async def main() -> int:
         print(f"Sending in {args.delay}s - lock your phone now.")
         await asyncio.sleep(args.delay)
     engine = AlertEngine(cfg, EventDB(":memory:"))
+    name = "TEST"
+    if args.cluster:
+        match = [c for c in cfg.clusters if c.name == args.cluster]
+        if not match:
+            print(f"No cluster named {args.cluster!r}. Known: " + ", ".join(c.name for c in cfg.clusters))
+            return 1
+        name = args.cluster
+        res = await poll(match[0])    # one real poll, so the Updates button can name an online node
+        online = [n["name"] for n in res.get("nodes", []) if n.get("online")]
+        if online:
+            engine.first_online[name] = online[0]
     try:
         if args.kind in ("down", "both"):
-            await engine._send("down", "TEST", "TEST alert from the Fleet Dashboard - if you can read this, alerts work")
+            await engine._send("down", name, "TEST alert from the Fleet Dashboard - if you can read this, alerts work")
         if args.kind == "stale":
-            await engine._send("stale", "TEST", "TEST overdue-update alert from the Fleet Dashboard")
+            await engine._send("stale", name, "TEST overdue-update alert from the Fleet Dashboard")
         if args.kind == "both":
-            await engine._send("recovered", "TEST", "TEST recovery message from the Fleet Dashboard")
+            await engine._send("recovered", name, "TEST recovery message from the Fleet Dashboard")
     except Exception as e:  # noqa: BLE001
         print("FAILED:", e)
         return 1
