@@ -1,18 +1,17 @@
-# Self-hosted Healthchecks: the dashboard pings it; if the pings stop, it alerts you.
-# Run this on a DIFFERENT machine from the dashboard VM (and not on the same Proxmox host / NAS),
-# otherwise one failure takes out both the dashboard and its watchdog.
+# Self-hosted Healthchecks as the dashboard's dead-man's switch. One container, SQLite (officially supported).
+# Run it on a DIFFERENT machine/site from the dashboard VM (and not on the same Proxmox host or NAS), so one
+# failure can't take out both the dashboard and its watchdog.
 services:
   healthchecks:
-    image: healthchecks/healthchecks:latest     # consider pinning a specific version once it works
+    image: healthchecks/healthchecks:latest     # official pre-built image; pin a version tag once it works
     restart: unless-stopped
-    ports: ["8000:8000"]
+    ports: ["8000:8000"]                        # the image's web port (no TLS: keep it on your internal network)
     env_file: .env
     environment:
       - DB=sqlite
-      - DB_NAME=/data/hc.sqlite
-      - REGISTRATION_OPEN=False                 # nobody else can create accounts
+      - DB_NAME=/data/hc.sqlite                 # /data is created owned by the image's own user, so a volume here is writable
       - DEBUG=False
-      - PORT=8000
+      - REGISTRATION_OPEN=False                 # only the account you create below can log in
     volumes:
       - hc_data:/data
 
