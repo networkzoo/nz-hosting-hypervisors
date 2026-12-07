@@ -14,7 +14,12 @@ alert channel (SMTP and/or Teams).
 > Microsoft Teams integration accepts a Teams *Workflows* URL, and the exact placeholder syntax of the generic Webhook.
 > Steps below say what to do if either doesn't work.
 
-## 1. Install
+## 1. Install (fastest: one script)
+On the machine that will host it, paste `deadman/setup.sh` from GitHub into a file (`cat > setup.sh`, paste, press Ctrl-D) and run
+`bash setup.sh`. It asks for this machine's address and (optionally) the email settings, writes the compose file and `.env`, starts
+Healthchecks, and walks you through creating your login. Then continue at step 2. The manual route is below if you prefer it.
+
+### Manual install
 Copy this `deadman/` folder to the machine (for example from your laptop: `scp -r C:\dev\hypervisor-web\deadman user@host:~/deadman`), then:
 ```
 cd ~/deadman
