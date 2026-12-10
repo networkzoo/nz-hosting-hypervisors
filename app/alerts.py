@@ -1,17 +1,25 @@
 """Alerting: notify when something goes down (after N consecutive failed polls), remind you every
 `repeat_hours` while it stays down (and every `stale_reminder_days` for overdue updates), and say
 when it recovers. Any single problem can be silenced from the dashboard (for a while, or until it
-recovers); silenced problems stay visible on the page but send nothing."""
+recovers); silenced problems stay visible on the page but send nothing.
+
+Two routes: outages (cluster unreachable, node offline, bad drives) use the main alert settings;
+overdue updates use `alerts.updates` when it is set (its own Teams channel, no @mention by default,
+optionally no email), so an update reminder never looks or buzzes like an outage.
+
+With `alerts.dashboard_url` set, cards also carry Silence buttons. They open a confirm page on
+the dashboard (behind its login) rather than silencing straight from the link, because a link
+alone can be opened by anyone or anything that sees the message (link previews, scanners)."""
 import asyncio
 import logging
 import smtplib
 import time
 from email.message import EmailMessage
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import httpx
 
-from .config import Config
+from .config import Config, UpdatesRoute
 
 log = logging.getLogger("alerts")
 
@@ -21,6 +29,13 @@ PVE_UPDATES_HASH = ":4:31::::7::"
 
 TITLES = {"down": "DOWN", "stale": "UPDATE OVERDUE", "recovered": "OK"}
 TEAMS_COLOUR = {"down": "Attention", "stale": "Warning", "recovered": "Good"}
+# Silence buttons on alert cards: (button title, hours; None = until it recovers)
+SILENCE_CHOICES = {"down": [("Silence 4h", 4), ("Silence until fixed", None)],
+                   "stale": [("Silence 7d", 168), ("Silence until updated", None)]}
+
+
+def is_update_key(key: str | None) -> bool:
+    return bool(key) and key.endswith("|stale")
 
 
 def fmt_duration(seconds: float) -> str:
@@ -73,9 +88,25 @@ class AlertEngine:
         return [{"key": key, "text": down_msg, "warn": kind == "stale"}
                 for key, (ok, kind, down_msg, _) in self.checks(cluster, result).items() if not ok]
 
-    def actions(self, kind: str, cluster: str | None) -> list[tuple[str, str]]:
+    def route(self, key: str | None) -> UpdatesRoute:
+        """Delivery settings for this problem: the updates route for overdue updates when configured,
+        otherwise the main alert settings."""
+        if is_update_key(key) and self.cfg.updates is not None:
+            return self.cfg.updates
+        return UpdatesRoute(webhook_url=self.cfg.webhook_url, webhook_format=self.cfg.webhook_format,
+                            teams_mention=self.cfg.teams_mention, email=True)
+
+    def silence_links(self, kind: str, key: str | None) -> list[tuple[str, str]]:
+        base = self.cfg.dashboard_url.rstrip("/")
+        if not (base and key and kind in SILENCE_CHOICES):
+            return []
+        return [(title, f"{base}/mute?" + urlencode({"key": key, "hours": "fixed" if h is None else h}))
+                for title, h in SILENCE_CHOICES[kind]]
+
+    def actions(self, kind: str, cluster: str | None, key: str | None = None) -> list[tuple[str, str]]:
         """[(button title, url)] for an alert card/email: open the cluster, and for overdue updates the
-        node's Updates page. Empty when the cluster isn't one we know (e.g. a TEST alert)."""
+        node's Updates page, then Silence buttons when the problem and dashboard_url are known.
+        Cluster buttons are left out when the cluster isn't one we know (e.g. a TEST alert)."""
         out = []
         link = self.links.get(cluster or "")
         if link:
@@ -86,7 +117,7 @@ class AlertEngine:
             out.append((f"Updates page ({node})", f"{url}/#v1:0:=node%2F{quote(node, safe='')}{PVE_UPDATES_HASH}"))
         if link and self.cfg.dashboard_url:
             out.append(("Open dashboard", self.cfg.dashboard_url))
-        return out
+        return out + self.silence_links(kind, key)
 
     async def evaluate(self, cluster: str, result: dict):
         now = time.time()
@@ -100,7 +131,7 @@ class AlertEngine:
                 if key in self.alerted:              # only say "recovered" if we ever said "down"
                     self.alerted.discard(key)
                     self.first_alert.pop(key, None)
-                    await self._emit("recovered", cluster, up_msg)
+                    await self._emit("recovered", cluster, up_msg, key=key)
                 continue
             self.fails[key] = self.fails.get(key, 0) + 1
             silenced = self.db.is_silenced(key, now)
@@ -108,7 +139,7 @@ class AlertEngine:
                 if self.fails[key] >= self.cfg.fail_threshold and not silenced:
                     self.alerted.add(key)
                     self.first_alert[key] = self.last_alert[key] = now
-                    await self._emit(kind, cluster, down_msg)
+                    await self._emit(kind, cluster, down_msg, key=key)
                 continue
             interval = (self.cfg.stale_reminder_days * 86400 if kind == "stale"
                         else self.cfg.repeat_hours * 3600)
@@ -116,21 +147,22 @@ class AlertEngine:
                 self.last_alert[key] = now
                 note = " (reminder)" if kind == "stale" else \
                     f" (reminder: still down after {fmt_duration(now - self.first_alert.get(key, now))})"
-                await self._emit(kind, cluster, down_msg + note, record=False)
+                await self._emit(kind, cluster, down_msg + note, record=False, key=key)
 
-    async def _emit(self, kind: str, cluster: str, message: str, record: bool = True):
+    async def _emit(self, kind: str, cluster: str, message: str, record: bool = True, key: str | None = None):
         log.warning("%s: %s", kind, message)
         if record:   # reminders notify but don't pile up in the history list
             self.db.add_event(cluster, kind, message)
         try:
-            await self.notify(kind, cluster, message)
+            await self.notify(kind, cluster, message, key=key)
         except Exception:  # noqa: BLE001 - alert delivery must not kill the poller
             log.exception("alert delivery failed")
 
-    def webhook_payload(self, kind: str, message: str, cluster: str | None = None) -> dict:
+    def webhook_payload(self, kind: str, message: str, cluster: str | None = None, key: str | None = None) -> dict:
         title = f"[{TITLES.get(kind, kind.upper())}] {message}"
-        actions = self.actions(kind, cluster)
-        if self.cfg.webhook_format == "teams":
+        actions = self.actions(kind, cluster, key)
+        route = self.route(key)
+        if route.webhook_format == "teams":
             # Teams "Workflows" webhooks expect a message wrapping an Adaptive Card.
             body = [
                 {"type": "TextBlock", "text": f"Fleet Dashboard - {TITLES.get(kind, kind.upper())}",
@@ -138,9 +170,9 @@ class AlertEngine:
                 {"type": "TextBlock", "text": message, "wrap": True},
             ]
             card_extra = {}
-            if self.cfg.teams_mention and kind in ("down", "stale"):   # an @mention is what triggers a phone push
+            if route.teams_mention and kind in ("down", "stale"):   # an @mention is what triggers a phone push
                 entities, tags = [], []
-                for who in self.cfg.teams_mention:
+                for who in route.teams_mention:
                     name = who.split("@")[0].split(".")[0].capitalize() or who
                     tags.append(f"<at>{name}</at>")
                     entities.append({"type": "mention", "text": f"<at>{name}</at>",
@@ -160,20 +192,21 @@ class AlertEngine:
             }]}
         return {"text": title + "".join(f"\n{t}: {u}" for t, u in actions)}   # Slack / Mattermost style
 
-    async def _send(self, kind: str, cluster: str, message: str):
+    async def _send(self, kind: str, cluster: str, message: str, key: str | None = None):
         subject = f"[{TITLES.get(kind, kind.upper())}] {message}"
         s = self.cfg.smtp
+        route = self.route(key)
         errors = []
-        links = "".join(f"\n{t}: {u}" for t, u in self.actions(kind, cluster))
-        if s.host and s.to:
+        links = "".join(f"\n{t}: {u}" for t, u in self.actions(kind, cluster, key))
+        if s.host and s.to and route.email:
             try:
                 await asyncio.to_thread(self._smtp, subject, message + ("\n" + links if links else ""))
             except Exception as e:  # noqa: BLE001
                 errors.append(f"email: {e}")
-        if self.cfg.webhook_url:
+        if route.webhook_url:
             try:
                 async with httpx.AsyncClient(timeout=10) as c:
-                    r = await c.post(self.cfg.webhook_url, json=self.webhook_payload(kind, message, cluster))
+                    r = await c.post(route.webhook_url, json=self.webhook_payload(kind, message, cluster, key))
                     r.raise_for_status()
             except Exception as e:  # noqa: BLE001
                 errors.append(f"webhook: {e}")

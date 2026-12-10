@@ -91,6 +91,7 @@ def check_alerts(cfg, env, quiet):
     smtp = a.get("smtp") or {}
     refs = [("alerts.webhook_url_env", a.get("webhook_url_env")),
             ("alerts.smtp.password_env", smtp.get("password_env") if smtp.get("host") else None),
+            ("alerts.updates.webhook_url_env", (a.get("updates") or {}).get("webhook_url_env")),
             ("deadman_url_env", cfg.get("deadman_url_env"))]
     for label, ref in refs:
         if not ref:
@@ -110,6 +111,10 @@ def check_alerts(cfg, env, quiet):
         bad += 1
     if (a.get("webhook_url_env") and str(a.get("webhook_format", "text")).lower() not in ("text", "teams")):
         print("  [BAD] alerts.webhook_format must be 'text' or 'teams'")
+        bad += 1
+    u = a.get("updates") or {}
+    if u.get("webhook_format") and str(u["webhook_format"]).lower() not in ("text", "teams"):
+        print("  [BAD] alerts.updates.webhook_format must be 'text' or 'teams'")
         bad += 1
     return bad
 

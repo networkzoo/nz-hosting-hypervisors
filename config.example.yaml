@@ -16,6 +16,13 @@ alerts:
   # webhook_format: teams            # "text" for Slack / Mattermost style webhooks
   # dashboard_url: https://10.10.0.239   # adds an "Open dashboard" button/link to alerts (cluster buttons are automatic)
   # teams_mention: you@yourdomain.com   # @mention these accounts on DOWN/overdue alerts so Teams pushes to your phone
+  #                                     # (dashboard_url also adds "Silence 4h / until fixed" buttons to alerts)
+  # Overdue updates are not outages: send them somewhere quieter. Leave a key out to reuse the main setting,
+  # except teams_mention, which defaults to nobody (no phone push for updates).
+  # updates:
+  #   webhook_url_env: TEAMS_UPDATES_WEBHOOK   # a second Workflow, e.g. in a "Fleet Updates" channel
+  #   teams_mention: []
+  #   email: false                             # true (default) = also email them via smtp below
   smtp:
     host: smtp.example.com
     port: 587
