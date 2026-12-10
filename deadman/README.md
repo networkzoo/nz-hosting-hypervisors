@@ -26,7 +26,7 @@ cd ~/deadman
 cp .env.example .env
 nano .env                     # SECRET_KEY, SITE_ROOT, PING_ENDPOINT, ALLOWED_HOSTS (all three use this machine's address), email settings
 docker compose up -d
-docker compose logs --tail=20 healthchecks      # migrations run on start; look for gunicorn listening
+docker compose ps                               # wait until STATUS shows (healthy): the image checks itself
 docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser
 ```
 Open `SITE_ROOT` in a browser and log in with the account you just created. A `400 Bad Request` page means `ALLOWED_HOSTS`
@@ -60,6 +60,11 @@ python3 deploy/cluster_config.py check                    # should show deadman_
 docker compose up -d --force-recreate dashboard
 ```
 Within a minute the check in Healthchecks turns green.
+
+If a poll cycle ever crashes (a bug, not a cluster being down: unreachable clusters are normal results), the dashboard
+sends Healthchecks' **fail** signal (`<ping URL>/fail`), so you are alerted at once instead of after Period + Grace. The
+next good cycle turns it green again. Failed pings are logged with the host only, never the full ping URL (anyone holding
+that URL could keep the check green).
 
 ## 5. Prove it works
 1. On the dashboard VM: `docker compose stop dashboard`.

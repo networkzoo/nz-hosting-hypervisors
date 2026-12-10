@@ -128,3 +128,51 @@ async def test_proxmox_updates_unknown_without_permission():
         r = await poll(PVE, c)
     assert r["reachable"] and r["updates_pending"] is None
     assert all("updates" not in n for n in r["nodes"])
+
+
+# ---------- fallback node addresses ----------
+PVE3 = ClusterConfig("protech", "proxmox", "https://n1:8006", token_id="u@pve!t", token_secret="s",
+                     fallback_urls=["https://n2:8006", "https://n3:8006"])
+
+
+async def test_fallback_node_used_when_first_node_is_down():
+    seen = []
+    ok = pve_handler()
+    def h(req):
+        seen.append(req.url.host)
+        if req.url.host == "n1": raise httpx.ConnectError("refused")
+        return ok(req)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        r = await poll(PVE3, c)
+    assert r["reachable"] and r["polled_url"] == "https://n2:8006"
+    assert "n3" not in seen and set(seen) == {"n1", "n2"}
+
+
+async def test_all_nodes_down_lists_each_address():
+    def h(req): raise httpx.ConnectTimeout("timed out")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        r = await poll(PVE3, c)
+    assert r["reachable"] is False
+    assert all(f"{n}: ConnectTimeout" in r["error"] for n in ("n1", "n2", "n3"))
+
+
+async def test_auth_error_is_not_retried_on_other_nodes():
+    seen = []
+    def h(req):
+        seen.append(req.url.host)
+        return httpx.Response(401, request=req)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
+        r = await poll(PVE3, c)
+    assert r["reachable"] is False and "401" in r["error"] and seen == ["n1"]
+
+
+def test_fallback_urls_config_list_or_string(tmp_path):
+    from app.config import load_config
+    f = tmp_path / "c.yaml"
+    f.write_text("clusters:\n  - {name: a, type: proxmox, url: 'https://a:8006/',"
+                 " fallback_urls: ['https://b:8006/', 'https://c:8006']}\n"
+                 "  - {name: b, type: proxmox, url: 'https://x', fallback_urls: 'https://y, https://z'}\n"
+                 "  - {name: c, type: proxmox, url: 'https://q'}\n")
+    a, b, c = load_config(f).clusters
+    assert a.fallback_urls == ["https://b:8006", "https://c:8006"]
+    assert b.fallback_urls == ["https://y", "https://z"] and c.fallback_urls == []

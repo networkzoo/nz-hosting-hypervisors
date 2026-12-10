@@ -36,6 +36,18 @@ clusters:
     verify_tls: false
     link: https://pve1.example.com:8006   # or your SSO login URL
     # ssh_user: root                      # used by the "SSH (copy)" buttons
+    # fallback_urls: [https://pve2.example.com:8006]   # multi-node: other nodes, tried if url is down
+
+  # Protech: 3-node Proxmox VE 9.3 cluster. Register on the VM with (secret asked for, hidden):
+  #   python3 deploy/cluster_config.py add proxmox "Protech" https://172.19.139.11:8006 \
+  #     --fallback https://172.19.139.12:8006,https://172.19.139.13:8006 --apply
+  - name: Protech
+    type: proxmox
+    url: https://172.19.139.11:8006
+    fallback_urls: [https://172.19.139.12:8006, https://172.19.139.13:8006]
+    token_id: monitor@pve!dashboard
+    token_secret_env: PVE_PROTECH_TOKEN     # value lives only in .env on the dashboard VM
+    verify_tls: false
 
   # Scale Computing HyperCore: use a read-only (non-admin) local or SSO-backed user.
   - name: Scale-Site1
