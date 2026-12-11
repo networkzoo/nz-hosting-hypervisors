@@ -50,10 +50,10 @@ The short version (full guide and troubleshooting: [`docs/clusters.md`](docs/clu
    and prints the secret **once**, plus a ready-made `cluster_config.py add` command that already lists the other
    nodes as `--fallback` addresses.
 3. **On the dashboard VM** (`/opt/dashboard`, after `git pull`): run that command and paste the secret at the hidden
-   prompt. Example, the Protech cluster:
+   prompt. Example, a three-node cluster:
    ```
-   python3 deploy/cluster_config.py add proxmox "Protech" https://172.19.139.11:8006 \
-     --fallback https://172.19.139.12:8006,https://172.19.139.13:8006 --apply
+   python3 deploy/cluster_config.py add proxmox "PVE-Site2" https://10.0.2.11:8006 \
+     --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply
    ```
    Scale: create a read-only user in its UI, then `add scale "<Name>" https://<address> --user monitor --apply`.
 4. **Confirm:** `python3 deploy/cluster_config.py check` shows `[OK ]`, and within a minute the card appears with every

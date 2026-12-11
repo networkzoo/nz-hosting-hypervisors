@@ -38,11 +38,11 @@ Paste the token secret when asked (hidden). `--apply` restarts the dashboard; th
 **Clusters with more than one node:** add the other nodes as fallbacks, so one node being down shows as "node offline"
 instead of the whole cluster going UNREACHABLE. The node script prints this command ready to paste. For example:
 ```
-python3 deploy/cluster_config.py add proxmox "Protech" https://172.19.139.11:8006 \
-  --fallback https://172.19.139.12:8006,https://172.19.139.13:8006 --apply
+python3 deploy/cluster_config.py add proxmox "PVE-Site2" https://10.0.2.11:8006 \
+  --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply
 ```
 Already added without fallbacks? Add a line to its block in `config.yaml`, e.g.
-`fallback_urls: [https://172.19.139.12:8006, https://172.19.139.13:8006]`, then `check` and
+`fallback_urls: [https://10.0.2.12:8006, https://10.0.2.13:8006]`, then `check` and
 `docker compose up -d --force-recreate dashboard`.
 Optional extras added to the command: `--user`/`--token-id` only if you changed the defaults; for a different
 SSH login or overdue limit, add `ssh_user: ops` / `stale_days: 45` to that cluster's block in `config.yaml`.

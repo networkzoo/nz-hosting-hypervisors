@@ -131,7 +131,7 @@ async def test_proxmox_updates_unknown_without_permission():
 
 
 # ---------- fallback node addresses ----------
-PVE3 = ClusterConfig("protech", "proxmox", "https://n1:8006", token_id="u@pve!t", token_secret="s",
+PVE3 = ClusterConfig("site2", "proxmox", "https://n1:8006", token_id="u@pve!t", token_secret="s",
                      fallback_urls=["https://n2:8006", "https://n3:8006"])
 
 

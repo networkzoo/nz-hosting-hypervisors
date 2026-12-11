@@ -8,8 +8,8 @@
   python3 deploy/cluster_config.py rename OLD NEW [--apply]      # use `rename -- "--odd" NEW` if OLD starts with -
   python3 deploy/cluster_config.py remove NAME [--drop-secret] [--apply]
   python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [--apply]
-  python3 deploy/cluster_config.py add proxmox Protech https://172.19.139.11:8006 \
-      --fallback https://172.19.139.12:8006,https://172.19.139.13:8006 --apply   # multi-node: other nodes as fallbacks
+  python3 deploy/cluster_config.py add proxmox PVE-Site2 https://10.0.2.11:8006 \
+      --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply   # multi-node: other nodes as fallbacks
   python3 deploy/cluster_config.py add scale   CDAC   https://10.4.33.10 --user monitor [--apply]
 
 `add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
