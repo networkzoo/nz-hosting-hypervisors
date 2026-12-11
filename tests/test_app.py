@@ -87,7 +87,7 @@ async def test_scale_vms_optional():
 
 async def test_drive_alert():
     sent = []
-    async def notify(kind, cluster, msg): sent.append(msg)
+    async def notify(kind, cluster, msg, **kw): sent.append(msg)
     eng = AlertEngine(Config(fail_threshold=1), EventDB(":memory:"), notify)
     await eng.evaluate("c", {"reachable": True, "nodes": [], "drives_unhealthy": 2})
     assert sent == ["c: 2 drive(s) reported unhealthy"]
@@ -102,7 +102,7 @@ async def test_unreachable_does_not_raise():
 
 async def test_alert_threshold_and_recovery():
     sent = []
-    async def notify(kind, cluster, msg): sent.append((kind, msg))
+    async def notify(kind, cluster, msg, **kw): sent.append((kind, msg))
     eng = AlertEngine(Config(fail_threshold=2), EventDB(":memory:"), notify)
     down = {"reachable": False, "error": "x", "nodes": []}
     up = {"reachable": True, "nodes": [{"name": "a", "online": True}]}
@@ -114,7 +114,7 @@ async def test_alert_threshold_and_recovery():
 
 async def test_node_offline_alert():
     sent = []
-    async def notify(kind, cluster, msg): sent.append(msg)
+    async def notify(kind, cluster, msg, **kw): sent.append(msg)
     eng = AlertEngine(Config(fail_threshold=1), EventDB(":memory:"), notify)
     await eng.evaluate("c", {"reachable": True, "nodes": [{"name": "n2", "online": False}]})
     assert sent == ["c: node n2 is offline"]

@@ -135,6 +135,13 @@ def cluster(name: str):
     return state[name]
 
 
+@app.get("/mute")
+def mute_page():
+    """Target of the Silence buttons on alert cards. Only shows a confirm page: the silence itself is
+    the usual POST /api/silence (custom header required), sent when you press Confirm."""
+    return FileResponse(STATIC / "mute.html")
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

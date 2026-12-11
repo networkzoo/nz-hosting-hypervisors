@@ -78,7 +78,7 @@ def test_scale_is_tracked_but_never_stale_and_override_works():
 # ---------- alerting ----------
 def mk(cfg=None):
     sent = []
-    async def notify(kind, cluster, msg): sent.append((kind, msg))
+    async def notify(kind, cluster, msg, **kw): sent.append((kind, msg))
     return AlertEngine(cfg or Config(fail_threshold=1, stale_reminder_days=7), EventDB(":memory:"), notify), sent
 
 
@@ -235,7 +235,7 @@ def clock(monkeypatch, start=1_000_000.0):
 
 def mk2(**cfg):
     sent = []
-    async def notify(kind, cluster, msg): sent.append((kind, msg))
+    async def notify(kind, cluster, msg, **kw): sent.append((kind, msg))
     db = EventDB(":memory:")
     return AlertEngine(Config(fail_threshold=1, **cfg), db, notify), sent, db
 
@@ -373,7 +373,7 @@ def test_overdue_cards_also_link_to_the_nodes_updates_page_and_down_cards_do_not
 
 
 async def test_evaluate_remembers_an_online_node_for_the_updates_link():
-    eng = AlertEngine(link_cfg(), EventDB(":memory:"), lambda *a: asyncio.sleep(0))
+    eng = AlertEngine(link_cfg(), EventDB(":memory:"), lambda *a, **k: asyncio.sleep(0))
     await eng.evaluate("St550", {"reachable": True, "nodes": [{"name": "pve2", "online": False}, {"name": "pve1", "online": True}]})
     assert eng.first_online["St550"] == "pve1"
 
@@ -395,3 +395,83 @@ def test_text_webhook_lists_the_links_and_email_body_includes_them(monkeypatch):
     monkeypatch.setattr(eng, "_smtp", lambda subject, body: got.update(subject=subject, body=body))
     asyncio.run(eng._send("down", "St550", "St550: node pve2 is offline"))
     assert got["body"].startswith("St550: node pve2 is offline") and "Open St550: https://sso.example/st550" in got["body"]
+
+
+# ---------- split routes: outages vs updates ----------
+def routed(monkeypatch, cfg):
+    posts = []
+    def h(req): posts.append((str(req.url), json.loads(req.content))); return httpx.Response(202)
+    patch_http(monkeypatch, alerts_mod, h)
+    mails = []
+    eng = AlertEngine(cfg, EventDB(":memory:"))
+    monkeypatch.setattr(eng, "_smtp", lambda subject, body: mails.append(subject))
+    return eng, posts, mails
+
+
+async def test_updates_go_to_their_own_channel_without_mention_or_email(monkeypatch, tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text("alerts:\n  webhook_url_env: OUT\n  webhook_format: teams\n  teams_mention: g@x.ca\n"
+                 "  smtp: {host: h, to: a@b.c}\n  updates: {webhook_url_env: UPD, email: false}\n")
+    monkeypatch.setenv("OUT", "https://out.hook/1"); monkeypatch.setenv("UPD", "https://upd.hook/2")
+    cfg = load_config(f)
+    eng, posts, mails = routed(monkeypatch, cfg)
+    await eng._send("down", "c", "node offline", key="c|node|n1")
+    await eng._send("stale", "c", "no updates for 31 days", key="c|stale")
+    await eng._send("recovered", "c", "updates detected again", key="c|stale")
+    assert [u for u, _ in posts] == ["https://out.hook/1", "https://upd.hook/2", "https://upd.hook/2"]
+    assert "msteams" in posts[0][1]["attachments"][0]["content"]          # outage pushes to the phone
+    assert "msteams" not in posts[1][1]["attachments"][0]["content"]      # update doesn't
+    assert mails == ["[DOWN] node offline"]                               # updates: email: false
+
+
+async def test_updates_block_with_only_mention_keeps_the_same_webhook(monkeypatch, tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text("alerts:\n  webhook_url_env: OUT\n  webhook_format: teams\n  teams_mention: g@x.ca\n  updates: {}\n")
+    monkeypatch.setenv("OUT", "https://out.hook/1")
+    eng, posts, _ = routed(monkeypatch, load_config(f))
+    await eng._send("stale", "c", "overdue", key="c|stale")
+    assert posts[0][0] == "https://out.hook/1" and "msteams" not in posts[0][1]["attachments"][0]["content"]
+
+
+async def test_no_updates_block_means_unchanged_behaviour(monkeypatch):
+    eng, posts, _ = routed(monkeypatch, Config(webhook_url="https://out", webhook_format="teams", teams_mention=["g@x.ca"]))
+    await eng._send("stale", "c", "overdue", key="c|stale")
+    assert posts[0][0].startswith("https://out")
+    assert "msteams" in posts[0][1]["attachments"][0]["content"]
+
+
+def test_updates_format_is_validated(tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text("alerts:\n  updates: {webhook_format: pager}\n")
+    with pytest.raises(ValueError): load_config(f)
+
+
+# ---------- silence buttons on cards + confirm page ----------
+def test_cards_carry_silence_buttons_to_the_confirm_page_when_dashboard_url_set():
+    eng = AlertEngine(link_cfg(dashboard_url="https://dash.example/"), EventDB(":memory:"))
+    acts = eng.webhook_payload("down", "m", "Plain", key="Plain|node|pve 2")["attachments"][0]["content"]["actions"]
+    assert [a["title"] for a in acts] == ["Open Plain", "Open dashboard", "Silence 4h", "Silence until fixed"]
+    assert acts[2]["url"] == "https://dash.example/mute?key=Plain%7Cnode%7Cpve+2&hours=4"
+    assert acts[3]["url"].endswith("&hours=fixed")
+    stale = eng.webhook_payload("stale", "m", "Plain", key="Plain|stale")["attachments"][0]["content"]["actions"]
+    assert [a["title"] for a in stale][-2:] == ["Silence 7d", "Silence until updated"] and stale[-2]["url"].endswith("hours=168")
+    rec = eng.webhook_payload("recovered", "m", "Plain", key="Plain|node|pve 2")["attachments"][0]["content"]["actions"]
+    assert not any(a["title"].startswith("Silence") for a in rec)
+    no_dash = AlertEngine(link_cfg(), EventDB(":memory:"))
+    assert not any(a["title"].startswith("Silence")
+                   for a in no_dash.webhook_payload("down", "m", "Plain", key="Plain|cluster")["attachments"][0]["content"]["actions"])
+
+
+async def test_evaluate_passes_the_problem_key_to_delivery():
+    got = []
+    async def notify(kind, cluster, msg, key=None): got.append((kind, key))
+    eng = AlertEngine(Config(fail_threshold=1), EventDB(":memory:"), notify)
+    await eng.evaluate("c", down("n1")); await eng.evaluate("c", up("n1"))
+    assert got == [("down", "c|node|n1"), ("recovered", "c|node|n1")]
+
+
+def test_mute_page_is_served_and_does_not_silence_by_itself(monkeypatch):
+    c = api_client(monkeypatch)
+    r = c.get("/mute?key=c%7Cnode%7Cn1&hours=4")
+    assert r.status_code == 200 and "Confirm silence" in r.text and "X-Requested-With" in r.text
+    assert c.get("/api/clusters").json()[0]["problems"][0]["silenced_until"] is None

@@ -27,7 +27,13 @@ async def main() -> int:
         return 1
     if cfg.webhook_format == "teams" and cfg.teams_mention:
         channels.append(f"@mention {', '.join(cfg.teams_mention)}")
-    print("Sending test alert to:", "; ".join(channels))
+    print("Outage alerts go to:", "; ".join(channels))
+    if cfg.updates is not None:
+        u = cfg.updates
+        uch = ([f"email -> {', '.join(cfg.smtp.to)}"] if u.email and cfg.smtp.host and cfg.smtp.to else []) + \
+              ([("same webhook" if u.webhook_url == cfg.webhook_url else "separate webhook") + f" ({u.webhook_format})"]
+               if u.webhook_url else []) + ([f"@mention {', '.join(u.teams_mention)}"] if u.teams_mention else [])
+        print("Update alerts go to:", "; ".join(uch) or "nowhere (alerts.updates has no channel)")
     if args.delay:
         print(f"Sending in {args.delay}s - lock your phone now.")
         await asyncio.sleep(args.delay)
@@ -45,11 +51,12 @@ async def main() -> int:
             engine.first_online[name] = online[0]
     try:
         if args.kind in ("down", "both"):
-            await engine._send("down", name, "TEST alert from the Fleet Dashboard - if you can read this, alerts work")
+            await engine._send("down", name, "TEST alert from the Fleet Dashboard - if you can read this, alerts work",
+                               key=f"{name}|test")
         if args.kind == "stale":
-            await engine._send("stale", name, "TEST overdue-update alert from the Fleet Dashboard")
+            await engine._send("stale", name, "TEST overdue-update alert from the Fleet Dashboard", key=f"{name}|stale")
         if args.kind == "both":
-            await engine._send("recovered", name, "TEST recovery message from the Fleet Dashboard")
+            await engine._send("recovered", name, "TEST recovery message from the Fleet Dashboard", key=f"{name}|test")
     except Exception as e:  # noqa: BLE001
         print("FAILED:", e)
         return 1

@@ -1,6 +1,13 @@
-fastapi>=0.110
-uvicorn>=0.29
-httpx>=0.27
-pyyaml>=6.0
+# Pinned: an unpinned rebuild on 2026-12-10 pulled a FastAPI + opentelemetry-api pair whose
+# built-in telemetry crashed every request (TypeError in get_logger -> HTTP 500). These versions
+# pass the test suite on Python 3.12 (the Docker image) and 3.13. Upgrade deliberately:
+# bump, rebuild, run pytest and load the page before committing.
+fastapi==0.166.0
+starlette==1.10.0
+opentelemetry-api==1.46.1
+pydantic==2.14.4
+uvicorn==0.56.0
+httpx==0.29.0
+pyyaml==6.0.4
 pytest>=8.0
 pytest-asyncio>=0.23

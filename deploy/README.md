@@ -67,6 +67,37 @@ Revoke with `pveum acl delete /nodes --users monitor@pve --roles DashboardUpdate
    A DOWN-style and an OK-style card should appear in the channel within a few seconds.
 If it fails, the command prints the error (a 4xx usually means a wrong or expired URL, or the Workflow is turned off).
 
+## Separate channel for update alerts
+Overdue-update alerts are reminders, not outages. To keep them out of the outage channel and off your phone:
+1. Create a second channel (e.g. "Fleet Updates") and a Workflow in it, the same way as above. Copy its URL.
+2. `python3 deploy/cluster_config.py set-env TEAMS_UPDATES_WEBHOOK` and paste the URL.
+3. In `config.yaml`, under `alerts:` add
+   ```
+   updates:
+     webhook_url_env: TEAMS_UPDATES_WEBHOOK
+     email: false          # leave out to keep emailing them too
+   ```
+   Update cards then never @mention anyone unless you add `teams_mention:` inside `updates:`. Only want no phone push,
+   same channel? Use `updates: {}`.
+4. `python3 deploy/cluster_config.py check`, `docker compose up -d --force-recreate dashboard`,
+   then `docker compose exec dashboard python -m app.testalert --kind stale` (should land in the new channel).
+
+## Muting an alert from Teams
+Set `alerts.dashboard_url` (e.g. `https://10.10.0.239`). Alert cards then get Silence buttons that open a confirm page
+on the dashboard; one tap on Confirm silences that one problem (same as the page's Silence menu). It works from the
+Teams phone app when the phone can reach the dashboard (NetBird/VPN), and it sits behind the dashboard login.
+
+**Why not "reply to the message to mute"?** A Workflow webhook can only post; Teams doesn't send replies or card button
+presses back to it (Action.Submit buttons need a bot). A true reply-to-mute would need one of:
+- **A Teams bot:** an Entra app registration + Azure Bot resource, a Teams app package uploaded to your tenant and added
+  to the channel, and a public HTTPS endpoint Microsoft can call (the dashboard is internal, so a small relay or tunnel
+  for just that endpoint). The bot would read "mute 4h" replies and call the dashboard's silence API.
+- **Power Automate:** the alert Workflow posts the card with "post adaptive card and wait for a response" (or a second
+  flow watches channel replies), then calls the dashboard's silence API over HTTP. That needs the HTTP action (a premium
+  licence) and the dashboard reachable from Microsoft's cloud, or an on-premises data gateway with a custom connector.
+  A waiting flow also holds one run open per alert.
+Both add an internet-facing path into the dashboard, so the confirm page is the default.
+
 ## Update tracking and the 30-day rule
 Proxmox clusters: the dashboard remembers each node's pve-manager and kernel version and notes when they
 change ("Last updated"). If none change for `alerts.stale_days` (30), it alerts in Teams and again every

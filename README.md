@@ -87,6 +87,7 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 | `alerts.webhook_url_env`, `alerts.webhook_format` | Teams (or Slack-style) webhook; `teams` or `text` | `text` |
 | `alerts.dashboard_url` | adds an "Open dashboard" button/link to alerts | none |
 | `alerts.teams_mention` | account(s) to @mention on DOWN/overdue Teams cards | none |
+| `alerts.updates.*` | separate route for overdue-update alerts: `webhook_url_env`, `webhook_format`, `teams_mention`, `email` (true/false). Unset keys reuse the main ones, except `teams_mention` (default nobody) | not set = same as outages |
 | `alerts.smtp.*` | `host, port, starttls, username, password_env, from, to` (`to` may be one address or several, comma-separated) | none |
 | `deadman_url_env` | Healthchecks ping URL variable (top level) | none |
 | cluster `type` | `proxmox` or `scale` | |
@@ -105,6 +106,15 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
   Email and text webhooks list the same links. `alerts.dashboard_url` adds an "Open dashboard" link.
 - **Reminders:** a problem that stays down re-alerts every `repeat_hours` ("still down after 3h"). Reminders are not added
   to the history list. Overdue-update reminders repeat every `stale_reminder_days`.
+- **Outages vs updates:** outages (unreachable, node offline, bad drives) use the main settings. Set `alerts.updates`
+  to send overdue-update alerts to their own channel, without the @mention (so no phone push), and optionally without
+  email. Example: a "Fleet Updates" channel with its own Workflow, `set-env TEAMS_UPDATES_WEBHOOK`, then under `alerts:`
+  `updates: {webhook_url_env: TEAMS_UPDATES_WEBHOOK, email: false}`. Test with `python -m app.testalert --kind stale`.
+- **Silence from Teams or email:** with `alerts.dashboard_url` set, DOWN cards carry **Silence 4h** and **Silence until
+  fixed** buttons, and overdue cards carry **Silence 7d** and **Silence until updated**. A button opens a confirm page on the
+  dashboard (log in, pick how long, Confirm). It does not silence on its own, because link previews and mail scanners open
+  links too. Your phone needs to reach the dashboard (NetBird/VPN). Replying in Teams to mute is not possible with a
+  Workflow webhook; see [`deploy/README.md`](deploy/README.md) for what that would take.
 - **Silence:** on the **Active problems** list choose *Silence…* (1h / 4h / 24h / 7d / until fixed). A silenced problem
   stays visible, sends nothing, resumes reminders when the silence ends, and "until fixed" ends by itself on recovery. If it
   recovered after having alerted, you still get the recovery message. Silences are shared by everyone who can log in.
