@@ -35,6 +35,17 @@ class SmtpConfig:
 
 
 @dataclass
+class UpdatesRoute:
+    """Where overdue-update alerts (and their "updated again" follow-ups) go, when `alerts.updates`
+    is set. Anything left out falls back to the main alert settings, except teams_mention, which
+    defaults to nobody: updates are not an outage, so they shouldn't push to a phone."""
+    webhook_url: str = ""
+    webhook_format: str = "text"
+    teams_mention: list[str] = field(default_factory=list)
+    email: bool = True
+
+
+@dataclass
 class Config:
     poll_interval: int = 60
     fail_threshold: int = 2  # consecutive failed polls before alerting
@@ -48,6 +59,7 @@ class Config:
     repeat_hours: float = 1.0        # re-alert this often while something stays down (0 = never repeat)
     dashboard_url: str = ""          # if set, alert cards/emails also get an "Open dashboard" link
     deadman_url: str = ""            # pinged after every successful poll cycle
+    updates: UpdatesRoute | None = None   # alerts.updates: separate, quieter route for overdue-update alerts
     clusters: list[ClusterConfig] = field(default_factory=list)
 
 
@@ -95,6 +107,17 @@ def load_config(path: str | Path) -> Config:
     )
     if cfg.webhook_format not in ("text", "teams"):
         raise ValueError("alerts.webhook_format must be 'text' or 'teams'")
+    u = alerts.get("updates")
+    if u is not None:
+        u = u or {}
+        cfg.updates = UpdatesRoute(
+            webhook_url=_secret(u, "webhook_url") if (u.get("webhook_url_env") or u.get("webhook_url")) else cfg.webhook_url,
+            webhook_format=str(u.get("webhook_format", cfg.webhook_format)).lower(),
+            teams_mention=_recipients(u.get("teams_mention")),
+            email=bool(u.get("email", True)),
+        )
+        if cfg.updates.webhook_format not in ("text", "teams"):
+            raise ValueError("alerts.updates.webhook_format must be 'text' or 'teams'")
     for c in raw.get("clusters", []) or []:
         if c["type"] not in ("proxmox", "scale"):
             raise ValueError(f"cluster {c.get('name')}: type must be proxmox or scale")
