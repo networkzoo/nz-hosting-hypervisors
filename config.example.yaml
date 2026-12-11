@@ -1,5 +1,6 @@
 poll_interval: 60          # seconds
 db_path: data/events.db
+# ui_cluster_management: true   # "+ Add cluster" on the page (false = clusters only via this file / cluster_config.py)
 
 # Dead-man's switch: pinged after every complete poll cycle (see deadman/README.md). Optional.
 # deadman_url_env: DEADMAN_URL
