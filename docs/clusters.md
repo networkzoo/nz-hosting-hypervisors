@@ -1,5 +1,10 @@
 # Adding and removing clusters
 
+**Easiest: from the web page.** Press **+ Add cluster**, follow the "Step 1, on the cluster" command it shows, then
+fill in the form, **Test connection** and **Save**. Edit or remove those clusters with the **Edit** button on their card.
+Details: README, "Adding clusters from the page". The command-line way below still works, and is the only way to change
+clusters that are in `config.yaml`.
+
 Everything below is run on the **dashboard VM** in `/opt/dashboard` unless it says "on the cluster".
 You never need to edit `config.yaml` or `.env` by hand; the helper does it and keeps a `config.yaml.bak`.
 

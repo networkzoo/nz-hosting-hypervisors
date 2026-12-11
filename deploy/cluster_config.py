@@ -83,6 +83,34 @@ def write_env_var(var, secret):
     os.chmod(ENVFILE, 0o600)  # holds secrets: owner-only
 
 
+def dashboard_clusters():
+    """Clusters added from the web page live in the dashboard's database, not in config.yaml.
+    Read-only look (names and addresses only, never the secrets)."""
+    import json
+    import sqlite3
+    cfg = load_yaml(open(CONFIG, encoding="utf-8").read()) if os.path.exists(CONFIG) else {}
+    db = os.path.join(ROOT, cfg.get("db_path") or "data/events.db")
+    if not os.path.exists(db):
+        return []
+    if not os.access(db, os.R_OK):
+        print(f"  (Can't read {os.path.relpath(db, ROOT)}: it holds secrets, so it is owner-only. "
+              "Run with sudo to include clusters added from the web page.)")
+        return []
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        rows = con.execute("SELECT name, config FROM managed_clusters ORDER BY created").fetchall()
+        con.close()
+    except sqlite3.Error:
+        return []      # no such table yet, or no permission to read it
+    out = []
+    for name, conf in rows:
+        try:
+            out.append((name, json.loads(conf)))
+        except ValueError:
+            out.append((name, {}))
+    return out
+
+
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 
 
@@ -161,8 +189,13 @@ def check(quiet=False):
                   + (f"   <- {'; '.join(errs)}" if errs else ""))
         problems += bool(errs)
     problems += check_alerts(cfg, env, quiet)
+    extra = dashboard_clusters()
+    if extra and not quiet:
+        print("  Added from the web page (edit/remove them there):")
+        for name, conf in extra:
+            print(f"        {name:<20} {conf.get('type', '?'):<8} {conf.get('url', '')}")
     if not quiet:
-        print(f"{len(clusters)} cluster(s), {problems} problem(s) found")
+        print(f"{len(clusters)} cluster(s) in config.yaml, {len(extra)} added from the page, {problems} problem(s) found")
     return problems
 
 
@@ -176,6 +209,8 @@ def add(args):
         die("a cluster name can't start with '-' (it looks like an option)")
     if args.name in names:
         die(f"a cluster named {args.name!r} already exists")
+    if args.name in {n for n, _ in dashboard_clusters()}:
+        die(f"a cluster named {args.name!r} was already added from the web page (remove it there first)")
     if not re.match(r"^https?://\S+$", args.url):
         die("url must start with https:// (or http://) and contain no spaces")
 

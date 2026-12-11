@@ -60,6 +60,7 @@ class Config:
     repeat_hours: float = 1.0        # re-alert this often while something stays down (0 = never repeat)
     dashboard_url: str = ""          # if set, alert cards/emails also get an "Open dashboard" link
     deadman_url: str = ""            # pinged after every successful poll cycle
+    ui_cluster_management: bool = True   # allow adding/editing/removing clusters from the web page
     updates: UpdatesRoute | None = None   # alerts.updates: separate, quieter route for overdue-update alerts
     clusters: list[ClusterConfig] = field(default_factory=list)
 
@@ -111,6 +112,7 @@ def load_config(path: str | Path) -> Config:
         repeat_hours=float(alerts.get("repeat_hours", 1)),
         dashboard_url=str(alerts.get("dashboard_url", "") or "").strip(),
         deadman_url=_secret(raw, "deadman_url"),
+        ui_cluster_management=bool(raw.get("ui_cluster_management", True)),
     )
     if cfg.webhook_format not in ("text", "teams"):
         raise ValueError("alerts.webhook_format must be 'text' or 'teams'")

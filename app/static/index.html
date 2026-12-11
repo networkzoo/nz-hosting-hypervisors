@@ -49,10 +49,30 @@
   #frame { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:10; }
   #frame.on { display:flex; } #frame iframe { flex:1; border:0; }
   #frame header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #addcluster { margin-left:auto; }
+  #mgr { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; z-index:15; overflow:auto; padding:24px 12px; }
+  #mgr.on { display:block; }
+  #mgr form { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; max-width:560px; margin:0 auto; }
+  #mgr h2 { font-size:16px; margin:0 0 12px; }
+  #mgr label { display:block; margin:10px 0 0; font-weight:600; font-size:13px; }
+  #mgr label small { font-weight:400; color:var(--muted); }
+  #mgr input[type=text], #mgr input[type=password], #mgr input[type=number], #mgr select, #mgr textarea {
+    display:block; width:100%; margin-top:4px; font:inherit; padding:7px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); }
+  #mgr textarea { min-height:52px; resize:vertical; }
+  #mgr label.check { font-weight:400; display:flex; gap:6px; align-items:center; }
+  #mgr .help { margin-top:12px; padding:10px; border:1px dashed var(--line); border-radius:8px; font-size:13px; }
+  #mgr code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; background:var(--bg); padding:6px 8px; border-radius:6px; margin:6px 0; }
+  #mgr .result { margin-top:12px; font-size:13px; overflow-wrap:anywhere; } #mgr .result.ok { color:var(--ok); } #mgr .result.bad { color:var(--bad); }
+  #mgr .buttons { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; align-items:center; }
+  #mgr .primary { background:var(--text); color:var(--card); border-color:var(--text); }
+  #mgr .danger { color:var(--bad); border-color:var(--bad); margin-left:auto; }
+  #mgr details { margin-top:12px; } #mgr details summary { cursor:pointer; color:var(--muted); }
+  .src { font-size:11px; color:var(--muted); }
 </style>
 </head>
 <body>
-<header class="top"><img id="logo" src="/static/NZ-256.png" alt="" onerror="this.style.display='none'"><h1>Fleet Dashboard</h1><span id="summary"></span></header>
+<header class="top"><img id="logo" src="/static/NZ-256.png" alt="" onerror="this.style.display='none'"><h1>Fleet Dashboard</h1><span id="summary"></span>
+<button id="addcluster" type="button" hidden>+ Add cluster</button></header>
 <section><div id="problems" class="problems none">Loading…</div></section>
 <main id="grid"></main>
 <section style="padding-top:16px">
@@ -62,6 +82,45 @@
   <ul id="events" class="plain"></ul>
 </section>
 <div id="toast" role="status"></div>
+<div id="mgr" role="dialog" aria-modal="true" aria-labelledby="mgrtitle"><form id="mform" autocomplete="off">
+  <h2 id="mgrtitle">Add cluster</h2>
+  <label>Type <select name="type"><option value="proxmox">Proxmox VE</option><option value="scale">Scale Computing HyperCore</option></select></label>
+  <div class="help" data-for="proxmox">
+    <b>Step 1, on the cluster:</b> make the read-only login and token. On one node, as root (from your laptop):
+    <code id="nodecmd"></code>
+    <button type="button" id="copycmd">Copy</button>
+    It prints the token secret once (paste it below) and the other nodes' addresses.
+  </div>
+  <div class="help" data-for="scale" hidden>
+    <b>Step 1, in the Scale web UI:</b> create a <b>read-only</b> user (not an admin), e.g. <i>monitor</i>, and use its password below.
+  </div>
+  <label>Name <input type="text" name="name" maxlength="60" required placeholder="e.g. Head Office"></label>
+  <label>Address <small>(the API address the dashboard VM uses)</small>
+    <input type="text" name="url" required placeholder="https://10.0.0.11:8006"></label>
+  <div data-for="proxmox">
+    <label>Other nodes <small>(optional, one per line: tried in order when the first doesn't answer)</small>
+      <textarea name="fallback_urls" placeholder="https://10.0.0.12:8006&#10;https://10.0.0.13:8006"></textarea></label>
+    <label>Token id <input type="text" name="token_id" placeholder="monitor@pve!dashboard"></label>
+  </div>
+  <div data-for="scale" hidden>
+    <label>Read-only user <input type="text" name="username" placeholder="monitor"></label>
+  </div>
+  <label><span id="secretlabel">Token secret</span> <input type="password" name="secret" autocomplete="new-password"></label>
+  <label class="check"><input type="checkbox" name="verify_tls"> Verify the cluster's HTTPS certificate <small>(leave off for self-signed)</small></label>
+  <details><summary>More options</summary>
+    <label>Console / SSO link for the Open button <small>(optional)</small><input type="text" name="link" placeholder="defaults to the address"></label>
+    <label>SSH user for the copy buttons <input type="text" name="ssh_user" placeholder="root"></label>
+    <label>Alert when no update for this many days <small>(blank = the dashboard default, 0 = never)</small><input type="number" name="stale_days" min="0" max="3650"></label>
+  </details>
+  <div class="result" id="mresult" role="status"></div>
+  <label class="check" id="forcewrap" hidden><input type="checkbox" id="force"> Save even though the test failed</label>
+  <div class="buttons">
+    <button type="button" id="mtest">Test connection</button>
+    <button type="submit" class="primary" id="msave">Save</button>
+    <button type="button" id="mcancel">Cancel</button>
+    <button type="button" class="danger" id="mremove" hidden>Remove cluster</button>
+  </div>
+</form></div>
 <div id="frame"><header><button id="close" type="button">← Back</button><b id="ftitle"></b><a class="btn" id="fnew" target="_blank" rel="noopener">Open in new tab</a>
 <span class="muted">Blank frame? The site blocks embedding — use the new tab.</span></header><iframe id="fi" title="Cluster console"></iframe></div>
 <script>
@@ -179,7 +238,13 @@ function card(c) {
   const open = el("a","btn","Open"); open.href = c.link; open.target = "_blank"; open.rel = "noopener";
   const emb = el("button",null,"Embed"); emb.type = "button";
   emb.onclick = () => openConsole(c.name, c.link);
-  a.append(open, emb); d.append(a);
+  a.append(open, emb);
+  if (c.source === "dashboard" && manageEnabled) {
+    const ed = el("button", null, "Edit"); ed.type = "button"; ed.title = "Added from this page: edit or remove it";
+    ed.onclick = () => openManager(c.name);
+    a.append(ed);
+  }
+  d.append(a);
   return d;
 }
 
@@ -259,7 +324,101 @@ async function refresh() {
 $("#clear").onclick = () => { clearedBefore = Date.now() / 1000; store.set("clearedBefore", clearedBefore); renderEvents(); };
 $("#showcleared").onclick = () => { showCleared = !showCleared; renderEvents(); };
 $("#close").onclick = () => { $("#frame").classList.remove("on"); $("#fi").src = "about:blank"; };
-refresh(); setInterval(refresh, 15000);
+
+// ---------- Add / edit clusters from the page ----------
+let manageEnabled = false, editing = null, removeArmed = false;
+const F = () => $("#mform").elements;
+async function sendJSON(method, path, body) {
+  const r = await fetch(path, {method, headers: {"Content-Type": "application/json", "X-Requested-With": "dashboard"},
+                               body: body == null ? undefined : JSON.stringify(body)});
+  const text = await r.text();
+  let data = null; try { data = JSON.parse(text); } catch (e) {}
+  if (!r.ok) throw new Error(data && data.detail ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail)) : text);
+  return data;
+}
+function hostOf(u) { try { return new URL(u).hostname; } catch (e) { return "<node-address>"; } }
+function shq(v) { return "'" + String(v).replace(/'/g, "'\\''") + "'"; }
+function syncForm() {
+  const f = F(), t = f.type.value;
+  document.querySelectorAll("#mgr [data-for]").forEach(e => e.hidden = e.dataset.for !== t);
+  $("#secretlabel").textContent = t === "proxmox" ? "Token secret" : "Password";
+  f.secret.placeholder = editing ? "leave blank to keep the saved one" : "";
+  const name = f.name.value.trim() || "Cluster Name", host = hostOf(f.url.value.trim());
+  $("#nodecmd").textContent =
+    `scp C:\\dev\\hypervisor-web\\deploy\\pve-create-monitor.sh root@${host}:/root/\n` +
+    `ssh root@${host} "bash /root/pve-create-monitor.sh ${shq(name)} --with-updates"\n` +
+    `ssh root@${host} "rm /root/pve-create-monitor.sh"`;
+}
+function formBody() {
+  const f = F();
+  const body = {type: f.type.value, name: f.name.value, url: f.url.value,
+    fallback_urls: f.fallback_urls.value.split(/[\s,]+/).filter(Boolean),
+    token_id: f.token_id.value, username: f.username.value, secret: f.secret.value || null,
+    verify_tls: f.verify_tls.checked, link: f.link.value, ssh_user: f.ssh_user.value,
+    stale_days: f.stale_days.value === "" ? null : parseInt(f.stale_days.value, 10)};
+  if (body.type !== "proxmox") body.fallback_urls = [];
+  return body;
+}
+function showResult(ok, text) { const r = $("#mresult"); r.className = "result " + (ok ? "ok" : "bad"); r.textContent = text; }
+async function openManager(name) {
+  const f = F(); $("#mform").reset(); editing = name || null; removeArmed = false;
+  $("#mresult").textContent = ""; $("#forcewrap").hidden = true; $("#force").checked = false;
+  $("#mgrtitle").textContent = editing ? `Edit ${editing}` : "Add cluster";
+  f.name.readOnly = !!editing; f.type.disabled = !!editing;
+  $("#mremove").hidden = !editing; $("#mremove").textContent = "Remove cluster";
+  if (editing) {
+    try {
+      const m = await (await fetch("/api/manage")).json();
+      const c = m.clusters.find(x => x.name === editing && x.source === "dashboard");
+      if (!c) { toast("That cluster can't be edited here"); return; }
+      f.type.value = c.type; f.name.value = c.name; f.url.value = c.url; f.fallback_urls.value = (c.fallback_urls || []).join("\n");
+      f.token_id.value = c.token_id || ""; f.username.value = c.username || ""; f.verify_tls.checked = !!c.verify_tls;
+      f.link.value = c.link || ""; f.ssh_user.value = c.ssh_user || ""; f.stale_days.value = c.stale_days == null ? "" : c.stale_days;
+    } catch (e) { toast("Could not load the cluster: " + e.message); return; }
+  }
+  syncForm(); $("#mgr").classList.add("on"); (editing ? f.url : f.name).focus();
+}
+function closeManager() { $("#mgr").classList.remove("on"); F().secret.value = ""; editing = null; }
+$("#addcluster").onclick = () => openManager(null);
+$("#mcancel").onclick = closeManager;
+$("#mgr").addEventListener("click", e => { if (e.target.id === "mgr") closeManager(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#mgr").classList.contains("on")) closeManager(); });
+$("#mform").addEventListener("input", syncForm);
+F().type.addEventListener("change", syncForm);
+$("#copycmd").onclick = async () => { if (await copyText($("#nodecmd").textContent)) toast("Copied"); };
+$("#mtest").onclick = async () => {
+  showResult(true, "Testing…"); $("#mtest").disabled = true;
+  try {
+    const r = await sendJSON("POST", "/api/manage/test", {...formBody(), existing: editing});
+    $("#forcewrap").hidden = r.ok; if (r.ok) $("#force").checked = false;
+    if (r.ok) showResult(true, `Connected: version ${r.version || "?"}, ${r.nodes.filter(n => n.online).length}/${r.nodes.length} nodes online` + (r.polled_url && r.polled_url !== formBody().url.replace(/\/+$/, "") ? ` (answered by ${r.polled_url})` : "") + ".");
+    else showResult(false, (r.hint ? r.hint + " " : "") + "(" + r.error.split("\n")[0] + ")");
+  } catch (e) { showResult(false, e.message); }
+  finally { $("#mtest").disabled = false; }
+};
+$("#mform").addEventListener("submit", async e => {
+  e.preventDefault(); $("#msave").disabled = true; showResult(true, "Testing and saving…");
+  const body = {...formBody(), skip_test: $("#force").checked};
+  try {
+    const r = editing ? await sendJSON("PUT", "/api/manage/clusters/" + encodeURIComponent(editing), body)
+                      : await sendJSON("POST", "/api/manage/clusters", body);
+    toast((editing ? "Saved " : "Added ") + body.name.trim() + (r.tested ? "" : " (connection test failed; it will show as unreachable)"));
+    closeManager(); await refresh();
+  } catch (err) {
+    showResult(false, err.message);
+    if (/connection test failed/.test(err.message)) $("#forcewrap").hidden = false;
+  } finally { $("#msave").disabled = false; }
+});
+$("#mremove").onclick = async () => {
+  if (!removeArmed) { removeArmed = true; $("#mremove").textContent = `Click again to remove ${editing}`; return; }
+  try { await sendJSON("DELETE", "/api/manage/clusters/" + encodeURIComponent(editing)); toast("Removed " + editing); closeManager(); await refresh(); }
+  catch (e) { showResult(false, e.message); }
+};
+async function loadManage() {
+  try { const m = await (await fetch("/api/manage")).json(); manageEnabled = !!m.enabled; $("#addcluster").hidden = !manageEnabled; }
+  catch (e) { manageEnabled = false; }
+}
+loadManage().then(refresh); setInterval(refresh, 15000);
 </script>
 </body>
 </html>

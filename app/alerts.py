@@ -63,6 +63,21 @@ class AlertEngine:
         self.consoles = {c.name: (c.url, c.type) for c in cfg.clusters}
         self.first_online: dict[str, str] = {}    # cluster -> an online node, for the Updates deep link
 
+    def sync_clusters(self, clusters):
+        """Follow clusters added/removed from the page: refresh button links and forget alert state
+        for clusters that no longer exist (so a re-added cluster starts clean)."""
+        self.links = {c.name: (c.link or c.url) for c in clusters}
+        self.consoles = {c.name: (c.url, c.type) for c in clusters}
+        prefixes = tuple(f"{n}|" for n in self.links)
+        known = lambda k: k.startswith(prefixes)     # noqa: E731 - names may themselves contain '|'
+        for d in (self.fails, self.last_alert, self.first_alert):
+            for k in [k for k in d if not known(k)]:
+                d.pop(k, None)
+        self.alerted = {k for k in self.alerted if known(k)}
+        names = set(self.links)
+        for k in [k for k in self.first_online if k not in names]:
+            self.first_online.pop(k, None)
+
     def checks(self, cluster: str, result: dict) -> dict:
         """key -> (ok, kind when not ok, message when not ok, message on recovery)."""
         keys = {f"{cluster}|cluster": (result["reachable"], "down",

@@ -9,6 +9,7 @@ tells you in **Teams** and/or **email** when something goes wrong.
 - An **Active problems** list built from live state (cluster unreachable, node offline, unhealthy drive, update
   overdue). Any problem can be **silenced** for 1h/4h/24h/7d or until it is fixed.
 - **Recent events** history (new ones bold until your next visit; **Clear** is per person).
+- **+ Add cluster** on the page: add, test, edit and remove clusters without touching the VM (see below).
 - Per-card buttons: **Open** (console / SSO link), **Embed** (framed console), per-node **Updates** (jumps to that
   node's Updates page), per-node **SSH (copy)** (copies `ssh root@<ip>` for Termius).
 - Works on a phone, in light and dark mode.
@@ -49,8 +50,9 @@ The short version (full guide and troubleshooting: [`docs/clusters.md`](docs/clu
    a laptop: [`docs/clusters.md`](docs/clusters.md)). It makes the read-only `monitor@pve` user and `dashboard` token
    and prints the secret **once**, plus a ready-made `cluster_config.py add` command that already lists the other
    nodes as `--fallback` addresses.
-3. **On the dashboard VM** (`/opt/dashboard`, after `git pull`): run that command and paste the secret at the hidden
-   prompt. Example, a three-node cluster:
+3. **On the dashboard:** either press **+ Add cluster** on the page (fill in the address, other nodes and the secret,
+   **Test connection**, **Save**: it starts polling at once, no restart), or on the VM (`/opt/dashboard`, after
+   `git pull`) run the printed command and paste the secret at the hidden prompt. Example, a three-node cluster:
    ```
    python3 deploy/cluster_config.py add proxmox "PVE-Site2" https://10.0.2.11:8006 \
      --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply
@@ -62,6 +64,19 @@ The short version (full guide and troubleshooting: [`docs/clusters.md`](docs/clu
 Why fallbacks: every node of a Proxmox cluster serves the same API. With `fallback_urls`, if the first node is down
 the dashboard asks the next one, so the card shows "node offline" instead of the whole cluster as UNREACHABLE, and its
 Open/Updates buttons point at a node that answered. A login error (401/403) is not retried on the other nodes.
+
+### Adding clusters from the page
+**+ Add cluster** (top right) opens a form: type, name, address, other nodes (Proxmox), token id or user, secret, and
+optional console link / SSH user / overdue days. The form shows the command to run on the cluster first. **Test
+connection** says what's wrong in plain words (wrong secret, no route, certificate); **Save** tests again and only saves a
+working cluster, unless you tick "Save even though the test failed". The card appears straight away and alerts work
+as for any other cluster. Clusters added this way get an **Edit** button (change settings, leave the secret blank to
+keep it, or **Remove**). To rename one, remove it and add it again.
+
+Where they live: the dashboard's database (`data/events.db`, owner-only), not `config.yaml`, so `git pull` and
+`cluster_config.py` never touch them; `cluster_config.py list` shows them too (with `sudo`, as the file is root-only).
+`config.yaml` clusters are listed as before and can't be edited from the page. Anyone with the dashboard login can add
+or remove clusters this way; set `ui_cluster_management: false` in `config.yaml` to turn the button and its API off.
 
 ## Day-to-day
 | Task | Command (on the VM, in `/opt/dashboard`) |
@@ -89,6 +104,7 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 | `alerts.teams_mention` | account(s) to @mention on DOWN/overdue Teams cards | none |
 | `alerts.updates.*` | separate route for overdue-update alerts: `webhook_url_env`, `webhook_format`, `teams_mention`, `email` (true/false). Unset keys reuse the main ones, except `teams_mention` (default nobody) | not set = same as outages |
 | `alerts.smtp.*` | `host, port, starttls, username, password_env, from, to` (`to` may be one address or several, comma-separated) | none |
+| `ui_cluster_management` | show **+ Add cluster** and allow add/edit/remove from the page (top level) | true |
 | `deadman_url_env` | Healthchecks ping URL variable (top level) | none |
 | cluster `type` | `proxmox` or `scale` | |
 | cluster `url`, `link` | API address; optional console/SSO link for **Open** | link = url |
@@ -134,7 +150,10 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 ## Security notes
 - The app has no login of its own: it listens only inside Docker, and **Caddy** provides HTTPS and a basic-auth login.
   Keep the VM's firewall tight (SSH from your admin networks, 443 only).
-- Secrets live in `/opt/dashboard/.env` on the VM (plain text, owner-only). Use read-only accounts so a leak is low impact.
+- Secrets live in `/opt/dashboard/.env` on the VM, and for clusters added from the page in `data/events.db` (both plain
+  text, owner-only). Use read-only accounts so a leak is low impact. Secrets are never sent back to the browser.
+- Adding clusters from the page lets anyone with the dashboard login make the dashboard connect to an address they
+  choose (that's what Test connection does). Turn it off with `ui_cluster_management: false` if that matters.
 - Silence requests need a custom header, so another website can't trigger them through your logged-in browser.
 - The dashboard can't change anything on your clusters. "Updates" and "Embed" just open the cluster's own console.
 
