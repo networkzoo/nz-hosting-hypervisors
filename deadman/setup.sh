@@ -73,16 +73,24 @@ YAML
 
 echo ">> Starting Healthchecks (first start downloads the image and runs migrations)..."
 docker compose up -d
-echo -n ">> Waiting for the web server"
-for _ in $(seq 1 90); do
-  (echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null && break
-  echo -n "."; sleep 1
+# Wait for the image's own HEALTHCHECK (it fetches /api/v3/status/, which needs the web server up and
+# the database migrated). Checking the TCP port is not enough: Docker publishes 8000 the moment the
+# container starts, long before uwsgi answers, and createsuperuser then fails on an unmigrated database.
+echo -n ">> Waiting for Healthchecks to report healthy"
+CID=$(docker compose ps -q healthchecks)
+[[ -n $CID ]] || { docker compose logs --tail=30 healthchecks; die "the container did not start; the log above says why"; }
+STATUS=starting
+for _ in $(seq 1 120); do
+  STATUS=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CID" 2>/dev/null || echo gone)
+  [[ $STATUS == healthy || $STATUS == unhealthy || $STATUS == exited || $STATUS == gone ]] && break
+  echo -n "."; sleep 2
 done
-echo
-(echo > "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null || { docker compose logs --tail=30 healthchecks; die "it did not come up; the log above says why"; }
+echo " $STATUS"
+[[ $STATUS == healthy ]] || { docker compose logs --tail=30 healthchecks; die "Healthchecks did not become healthy (last status: $STATUS); the log above says why"; }
 
 echo ">> Create the login you'll use to sign in to Healthchecks:"
-docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser
+docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser || \
+  die "creating the login failed. Retry with: cd $DIR && docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser"
 
 cat <<MSG
 

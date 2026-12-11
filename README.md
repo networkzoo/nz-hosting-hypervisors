@@ -19,7 +19,7 @@ tells you in **Teams** and/or **email** when something goes wrong.
   **re-alerts every hour** while it stays down, and says when it recovers. Teams cards can **@mention** you so the phone pushes.
 - Alerts if a Proxmox cluster shows **no update for 30 days** (reminder weekly). Scale is tracked but never alerts.
 - An optional **dead-man's switch**: it pings an external Healthchecks after every poll cycle, so you hear about it if the
-  dashboard itself (or its VM) dies.
+  dashboard itself (or its VM) dies (and sends a *fail* signal at once if a poll cycle crashes).
 
 ```
  browser ──https──> Caddy (login + TLS) ──> dashboard app (FastAPI, polls every cluster)
@@ -40,6 +40,28 @@ tells you in **Teams** and/or **email** when something goes wrong.
    ```
 3. Add clusters and alert secrets with the helper (never hand-edit secrets): [`docs/clusters.md`](docs/clusters.md).
 4. Set up Teams / email alerts and test them: see **Alerts** below.
+
+## Onboarding a new cluster
+The short version (full guide and troubleshooting: [`docs/clusters.md`](docs/clusters.md)):
+1. **Check reachability from the dashboard VM** first: `curl -sk -o /dev/null -w "%{http_code}\n" https://<node>:8006`
+   for every node. `000` means a route or firewall is missing (NetBird route, site firewall); fix that before going on.
+2. **On one node of the cluster, as root:** run `deploy/pve-create-monitor.sh "<Name>" --with-updates` (how to run it from
+   a laptop: [`docs/clusters.md`](docs/clusters.md)). It makes the read-only `monitor@pve` user and `dashboard` token
+   and prints the secret **once**, plus a ready-made `cluster_config.py add` command that already lists the other
+   nodes as `--fallback` addresses.
+3. **On the dashboard VM** (`/opt/dashboard`, after `git pull`): run that command and paste the secret at the hidden
+   prompt. Example, a three-node cluster:
+   ```
+   python3 deploy/cluster_config.py add proxmox "PVE-Site2" https://10.0.2.11:8006 \
+     --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply
+   ```
+   Scale: create a read-only user in its UI, then `add scale "<Name>" https://<address> --user monitor --apply`.
+4. **Confirm:** `python3 deploy/cluster_config.py check` shows `[OK ]`, and within a minute the card appears with every
+   node online and the right version. A red card explains itself (see "If a card shows UNREACHABLE" in the guide).
+
+Why fallbacks: every node of a Proxmox cluster serves the same API. With `fallback_urls`, if the first node is down
+the dashboard asks the next one, so the card shows "node offline" instead of the whole cluster as UNREACHABLE, and its
+Open/Updates buttons point at a node that answered. A login error (401/403) is not retried on the other nodes.
 
 ## Day-to-day
 | Task | Command (on the VM, in `/opt/dashboard`) |
@@ -70,6 +92,7 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 | `deadman_url_env` | Healthchecks ping URL variable (top level) | none |
 | cluster `type` | `proxmox` or `scale` | |
 | cluster `url`, `link` | API address; optional console/SSO link for **Open** | link = url |
+| cluster `fallback_urls` | other nodes' API addresses, tried in order when `url` doesn't answer | none |
 | cluster `token_id` + `token_secret_env` | Proxmox API token | |
 | cluster `username` + `password_env` | Scale read-only user | |
 | cluster `verify_tls` | verify the cluster's HTTPS certificate | **true** (set `false` for self-signed) |

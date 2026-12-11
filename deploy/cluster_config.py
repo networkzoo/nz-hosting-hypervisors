@@ -8,6 +8,8 @@
   python3 deploy/cluster_config.py rename OLD NEW [--apply]      # use `rename -- "--odd" NEW` if OLD starts with -
   python3 deploy/cluster_config.py remove NAME [--drop-secret] [--apply]
   python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [--apply]
+  python3 deploy/cluster_config.py add proxmox PVE-Site2 https://10.0.2.11:8006 \
+      --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply   # multi-node: other nodes as fallbacks
   python3 deploy/cluster_config.py add scale   CDAC   https://10.4.33.10 --user monitor [--apply]
 
 `add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
@@ -135,6 +137,11 @@ def check(quiet=False):
         if name in seen:
             errs.append("duplicate name")
         seen.add(name)
+        fb = c.get("fallback_urls") or []
+        fb = fb if isinstance(fb, list) else [u for u in str(fb).split(",") if u.strip()]
+        for u in fb:
+            if not re.match(r"^https?://\S+$", str(u).strip()):
+                errs.append(f"fallback_urls: {u!r} is not an http(s) address")
         if c.get("type") == "proxmox":
             need = [("token_id", None), ("token_secret_env", "token_secret_env")]
         elif c.get("type") == "scale":
@@ -150,6 +157,7 @@ def check(quiet=False):
         status = "OK " if not errs else "BAD"
         if not quiet or errs:
             print(f"  [{status}] {name:<20} {c.get('type', '?'):<8} {c.get('url', '')}"
+                  + (f" (+{len(fb)} fallback)" if fb else "")
                   + (f"   <- {'; '.join(errs)}" if errs else ""))
         problems += bool(errs)
     problems += check_alerts(cfg, env, quiet)
@@ -170,6 +178,13 @@ def add(args):
         die(f"a cluster named {args.name!r} already exists")
     if not re.match(r"^https?://\S+$", args.url):
         die("url must start with https:// (or http://) and contain no spaces")
+
+    fallbacks = [u.strip().rstrip("/") for f in (args.fallback or []) for u in f.split(",") if u.strip()]
+    for u in fallbacks:
+        if not re.match(r"^https?://\S+$", u):
+            die(f"--fallback {u!r}: must start with https:// (or http://) and contain no spaces")
+    if args.url.rstrip("/") in fallbacks or len(set(fallbacks)) != len(fallbacks):
+        die("--fallback addresses must differ from the main url and from each other")
 
     slug = re.sub(r"[^A-Za-z0-9]+", "_", args.name).strip("_").upper()
     if args.type == "proxmox":
@@ -208,12 +223,14 @@ def add(args):
     block = [" " * dash + f"- name: {q(args.name)}"]
     for k, v in fields:
         block.append(" " * (dash + 2) + f"{k}: {q(v) if k in quoted else v}")
+    if fallbacks:
+        block.append(" " * (dash + 2) + "fallback_urls: [" + ", ".join(q(u) for u in fallbacks) + "]")
     new_text = "\n".join(lines).rstrip("\n") + "\n" + "\n".join(block) + "\n"
 
     # Prove the result is valid and contains our entry before touching anything.
     parsed = load_yaml(new_text, "the new config")
     got = [c for c in parsed.get("clusters", []) if c.get("name") == args.name]
-    if len(got) != 1:
+    if len(got) != 1 or [str(u).rstrip("/") for u in got[0].get("fallback_urls") or []] != fallbacks:
         die("internal check failed: new entry did not parse as expected; nothing was changed")
 
     secret = os.environ.get("CLUSTER_SECRET")
@@ -394,6 +411,8 @@ def main():
     a.add_argument("--token-id", default="monitor@pve!dashboard", help="Proxmox only")
     a.add_argument("--user", default="monitor", help="Scale only")
     a.add_argument("--env", help="name of the .env variable for the secret (default derived from the name)")
+    a.add_argument("--fallback", action="append", metavar="URL[,URL...]",
+                   help="other node addresses to try if the main url is unreachable (multi-node clusters; repeatable)")
     a.add_argument("--verify-tls", action="store_true", help="verify the HTTPS certificate (default: off)")
     a.add_argument("--apply", action="store_true", help="recreate the dashboard container afterwards")
     # Flags written after a bare "--" would be read as names; move the known ones in front of it.

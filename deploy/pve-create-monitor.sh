@@ -82,20 +82,40 @@ else
 fi
 
 IP=$(hostname -I | awk '{print $1}')
+# Every node's cluster address (from corosync), this node first, so the dashboard can fall back to
+# another node when this one is down. A standalone host just gets its own address.
+OTHERS=$(pvesh get /cluster/status --output-format json 2>/dev/null | python3 -c '
+import json, sys
+nodes = [n for n in json.load(sys.stdin) if n.get("type") == "node" and n.get("ip")]
+me = [n["ip"] for n in nodes if n.get("local")]
+print(" ".join(n["ip"] for n in nodes if n["ip"] not in me))
+print(me[0] if me else "")' 2>/dev/null || true)
+LOCAL_IP=$(sed -n 2p <<<"$OTHERS"); OTHERS=$(sed -n 1p <<<"$OTHERS")
+IP=${LOCAL_IP:-$IP}
+FALLBACK_YAML=""; FALLBACK_ARG=""
+if [[ -n $OTHERS ]]; then
+  FALLBACK_YAML="     fallback_urls: [$(for o in $OTHERS; do printf '"https://%s:8006", ' "$o"; done | sed 's/, $//')]"
+  FALLBACK_ARG=" --fallback $(for o in $OTHERS; do printf 'https://%s:8006,' "$o"; done | sed 's/,$//')"
+fi
 cat <<MSG
 
 =============================================================================
  SAVE THIS NOW - the secret is shown only once. Nothing was written to disk.
 =============================================================================
- Add to the dashboard's .env  (edit with nano; avoid pasting into shell history):
-   $ENVVAR=$SECRET
+ Easiest: on the dashboard VM, in /opt/dashboard, run this and paste the secret when asked:
+   python3 deploy/cluster_config.py add proxmox "$NAME" https://$IP:8006$FALLBACK_ARG --apply
 
- Add to config.yaml  (check the url is the address the dashboard VM should use):
+ Token secret ($ENVVAR):
+   $SECRET
+
+ Or by hand - .env:  $ENVVAR=<the secret above>
+ and config.yaml  (check the addresses are the ones the dashboard VM should use):
    - name: $NAME
      type: proxmox
      url: https://$IP:8006
      token_id: $TOKEN_ID
      token_secret_env: $ENVVAR
      verify_tls: false
+${FALLBACK_YAML}
 =============================================================================
 MSG

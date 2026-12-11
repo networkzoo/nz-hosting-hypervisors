@@ -38,7 +38,9 @@ async def poll_cycle(cfg, engine, db):
     for c, r in zip(cfg.clusters, results):
         prev = state.get(c.name, {})
         now = time.time()
-        r["name"], r["type"], r["link"], r["url"] = c.name, c.type, c.link or c.url, c.url
+        # With fallback_urls, point the page's Open/Updates buttons at whichever node answered.
+        live = r.get("polled_url") or c.url
+        r["name"], r["type"], r["link"], r["url"] = c.name, c.type, c.link or live, live
         r["ssh_user"] = c.ssh_user
         r["checked_at"] = now
         r["last_ok"] = now if r["reachable"] else prev.get("last_ok")
@@ -57,9 +59,11 @@ async def poll_loop(cfg, engine, db):
     while True:
         try:
             await poll_cycle(cfg, engine, db)
-            await deadman_ping(cfg.deadman_url)   # only reached when a whole cycle completed
-        except Exception:  # noqa: BLE001 - keep polling; a missing ping is what tells you something's wrong
+        except Exception:  # noqa: BLE001 - keep polling; the watcher hears about it below
             log.exception("poll cycle failed")
+            await deadman_ping(cfg.deadman_url, fail=True)   # crashed cycle: alert now, not after the grace time
+        else:
+            await deadman_ping(cfg.deadman_url)              # only reached when a whole cycle completed
         await asyncio.sleep(cfg.poll_interval)
 
 

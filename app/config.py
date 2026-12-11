@@ -21,6 +21,7 @@ class ClusterConfig:
     password: str = ""
     ssh_user: str = "root"           # used for the "copy ssh command" buttons (Proxmox)
     stale_days: int | None = None    # per-cluster override of alerts.stale_days (0 = off)
+    fallback_urls: list[str] = field(default_factory=list)  # other nodes' API addresses, tried in order if `url` can't be reached
 
 
 @dataclass
@@ -79,6 +80,12 @@ def _recipients(value) -> list[str]:
     return [str(i).strip() for i in items if str(i).strip()]
 
 
+def _url_list(value) -> list[str]:
+    """`fallback_urls:` may be a list or one string of comma-separated addresses."""
+    items = value if isinstance(value, (list, tuple)) else str(value or "").split(",")
+    return [str(u).strip().rstrip("/") for u in items if str(u).strip()]
+
+
 def load_config(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text()) or {}
     alerts = raw.get("alerts", {}) or {}
@@ -134,6 +141,7 @@ def load_config(path: str | Path) -> Config:
                 password=_secret(c, "password"),
                 ssh_user=c.get("ssh_user", "root"),
                 stale_days=None if c.get("stale_days") is None else int(c["stale_days"]),
+                fallback_urls=_url_list(c.get("fallback_urls")),
             )
         )
     return cfg

@@ -146,9 +146,22 @@ async def test_deadman_ping_ok_and_failure_never_raises(monkeypatch):
     assert await deadman_mod.ping("http://hc/ping/abc") is False
 
 
-async def test_loop_pings_after_good_cycle_but_not_after_a_failed_one(monkeypatch):
+async def test_fail_signal_goes_to_slash_fail(monkeypatch):
+    hits = []
+    patch_http(monkeypatch, deadman_mod, lambda req: (hits.append(str(req.url)), httpx.Response(200))[1])
+    assert await deadman_mod.ping("http://hc:8000/ping/abc-123/", fail=True) is True
+    assert hits == ["http://hc:8000/ping/abc-123/fail"]
+
+
+async def test_failed_ping_log_hides_the_ping_url(monkeypatch, caplog):
+    patch_http(monkeypatch, deadman_mod, lambda req: httpx.Response(404, request=req))
+    assert await deadman_mod.ping("http://hc:8000/ping/abc-123") is False
+    assert "HTTP 404" in caplog.text and "http://hc:8000/..." in caplog.text and "abc-123" not in caplog.text
+
+
+async def test_loop_pings_after_good_cycle_and_signals_fail_after_a_crashed_one(monkeypatch):
     pings = []
-    async def fake_ping(url): pings.append(url)
+    async def fake_ping(url, fail=False): pings.append((url, fail))
     monkeypatch.setattr(main_mod, "deadman_ping", fake_ping)
     calls = {"n": 0}
     async def cycle(cfg, engine, db):
@@ -160,7 +173,8 @@ async def test_loop_pings_after_good_cycle_but_not_after_a_failed_one(monkeypatc
     monkeypatch.setattr(main_mod.asyncio, "sleep", stop)
     with pytest.raises(asyncio.CancelledError):
         await main_mod.poll_loop(Config(deadman_url="http://hc/p", poll_interval=1), None, None)
-    assert pings == ["http://hc/p"]      # cycle 1 failed -> no ping; cycle 2 ok -> one ping
+    # cycle 1 crashed -> fail signal (alerts now); cycle 2 ok -> normal ping
+    assert pings == [("http://hc/p", True), ("http://hc/p", False)]
 
 
 # ---------- config ----------

@@ -4,6 +4,7 @@ Result dict:
   reachable, error, version, nodes: [{name, online}], vms_running, vms_total,
   cpu_pct, mem_pct, updates_pending (None = unknown)
 """
+from dataclasses import replace
 from urllib.parse import urlparse
 
 import httpx
@@ -155,14 +156,34 @@ COLLECTORS = {"proxmox": collect_proxmox, "scale": collect_scale}
 
 
 async def poll(c: ClusterConfig, client: httpx.AsyncClient | None = None) -> dict:
-    """Never raises: failures come back as reachable=False with an error string."""
+    """Never raises: failures come back as reachable=False with an error string.
+
+    A multi-node Proxmox cluster answers the same API on every node, so `fallback_urls` lists the
+    other nodes. If the main address can't be reached (connection refused, timeout, DNS...), each
+    fallback is tried in turn; the card stays up and shows the dead node as offline instead of the
+    whole cluster going UNREACHABLE. An HTTP error (401/403/500) is an answer, not an outage, so it
+    is reported straight away without trying the other nodes.
+    """
     own = client is None
     client = client or httpx.AsyncClient(verify=c.verify_tls, timeout=TIMEOUT)
+    urls = [c.url] + [u for u in c.fallback_urls if u != c.url]
+    errors = []
     try:
-        data = await COLLECTORS[c.type](c, client)
-        return {"reachable": True, "error": "", **data}
-    except Exception as e:  # noqa: BLE001 - any failure means "can't see cluster"
-        return {"reachable": False, "error": f"{type(e).__name__}: {e}"[:300], "nodes": []}
+        for url in urls:
+            try:
+                data = await COLLECTORS[c.type](replace(c, url=url), client)
+                return {"reachable": True, "error": "", "polled_url": url, **data}
+            except httpx.TransportError as e:      # no answer from this node: try the next one
+                errors.append((url, e))
+            except Exception as e:  # noqa: BLE001 - any other failure means "can't see cluster"
+                errors.append((url, e))
+                break
+        if len(errors) == 1:
+            e = errors[0][1]
+            msg = f"{type(e).__name__}: {e}"
+        else:
+            msg = "; ".join(f"{urlparse(u).hostname}: {type(e).__name__}: {e}" for u, e in errors)
+        return {"reachable": False, "error": msg[:300], "nodes": []}
     finally:
         if own:
             await client.aclose()
