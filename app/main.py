@@ -51,6 +51,13 @@ async def poll_cycle(cfg, engine, db):
             for k in ("updated_at", "tracking_since", "last_change"):
                 r[k] = prev.get(k)
         r["problems"] = engine.problems(c.name, r)
+        if r["reachable"] and r.get("failed_urls"):
+            # Up through a fallback, so no alert, but say which address went quiet (node down, IP changed).
+            dead = ", ".join(f["url"] for f in r["failed_urls"])
+            r["problems"].append({"key": f"{c.name}:address", "warn": True,
+                                  "text": f"{c.name}: answering via {r['polled_url']}; not answering: {dead}"})
+        elif r["reachable"]:
+            db.unsilence(f"{c.name}:address")     # the main address answers again: "silence until fixed" is done
         state[c.name] = r
         await engine.evaluate(c.name, r)
 
