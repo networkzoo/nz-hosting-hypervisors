@@ -34,6 +34,13 @@ Or paste the script onto the node and run `./pve-create-monitor.sh "Cluster Name
 python3 deploy/cluster_config.py add proxmox "Cluster Name" https://<node-address>:8006 --apply
 ```
 Paste the token secret when asked (hidden). `--apply` restarts the dashboard; the card appears within a minute.
+
+**List every node.** Add more addresses after the first and they're tried in order when the first doesn't answer,
+so one node being down, or one address changing (a NetBird IP after a re-join), doesn't show the cluster as down:
+```
+python3 deploy/cluster_config.py add proxmox "Cluster Name" https://<node1>:8006 https://<node2>:8006 https://<node3>:8006 --apply
+```
+The same token works on every node (tokens are cluster-wide). Put the most reliable address first.
 Optional extras added to the command: `--user`/`--token-id` only if you changed the defaults; for a different
 SSH login or overdue limit, add `ssh_user: ops` / `stale_days: 45` to that cluster's block in `config.yaml`.
 
@@ -58,6 +65,7 @@ dashboard uses that user). Scale: delete the `monitor` user in its UI.
 ## Other changes
 | I want to... | Command |
 |---|---|
+| Change a cluster's addresses (first = primary, rest = fallbacks) | `python3 deploy/cluster_config.py set-urls "Name" https://<node1>:8006 https://<node2>:8006 --apply` |
 | Rename a cluster | `python3 deploy/cluster_config.py rename "Old" "New" --apply` |
 | Rename one whose name starts with `-` | `python3 deploy/cluster_config.py rename --apply -- "--odd" "New"` |
 | Fix a wrong or rotated secret | `python3 deploy/cluster_config.py set-secret "Name" --apply` |
@@ -72,7 +80,12 @@ The red text on the card says why:
 | `401 Authentication failed` | The cluster was reached, but the token or password is wrong | `set-secret`; if the token id was different, edit `token_id`; if you lost the secret, rotate it (`--rotate` on the node) then `set-secret` |
 | `403` | Logged in, but not allowed to read it | Re-run the node script (it re-applies the read-only role) |
 | timeout / `ConnectError` | The VM can't reach that address | A firewall or routing problem (NetBird route, site firewall). Test from the VM: `curl -sk -o /dev/null -w "%{http_code}\n" https://<address>:8006` |
+| several `https://...: ...` parts | The cluster has several addresses and none answered; each part is one address's reason | Fix the first one that should work, using the rows above |
 | certificate error | TLS verification is on for a self-signed cluster | Leave `verify_tls: false` (the default) |
+
+## If Active problems says "answering via ... not answering: ..."
+The cluster is fine; it's being reached through a fallback address. The one named "not answering" stopped
+responding: a node is down, or its address changed. Fix it with `set-urls` (or silence the warning "until fixed").
 
 ## Good to know
 - The dashboard reads its config when it **starts**. `--apply` handles that. If you ever edit by hand, run

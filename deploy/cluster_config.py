@@ -7,10 +7,13 @@
   python3 deploy/cluster_config.py set-env SMTP_PASSWORD [--apply]   # store any secret in .env (hidden prompt)
   python3 deploy/cluster_config.py rename OLD NEW [--apply]      # use `rename -- "--odd" NEW` if OLD starts with -
   python3 deploy/cluster_config.py remove NAME [--drop-secret] [--apply]
-  python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [--apply]
+  python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [more node URLs...] [--apply]
+  python3 deploy/cluster_config.py set-urls Aviary https://172.16.124.30:8006 https://172.16.124.31:8006 [--apply]
   python3 deploy/cluster_config.py add scale   CDAC   https://10.4.33.10 --user monitor [--apply]
 
-`add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
+Give a Proxmox cluster the address of every node: the first is polled first, the rest are tried
+in order if it doesn't answer (any node answers for the whole cluster). `set-urls` replaces the
+list for an existing cluster. `add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
 the command line. --apply recreates the dashboard container afterwards. A backup of config.yaml
 is kept as config.yaml.bak. Defaults: Proxmox token id monitor@pve!dashboard, TLS verify off.
 Run from anywhere; files are found relative to this script's repo root.
@@ -81,6 +84,26 @@ def write_env_var(var, secret):
     os.chmod(ENVFILE, 0o600)  # holds secrets: owner-only
 
 
+URL_RE = re.compile(r"^https?://\S+$")
+
+
+def _q(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _check_urls(urls):
+    for u in urls:
+        if not URL_RE.match(u):
+            die(f"{u!r}: a URL must start with https:// (or http://) and contain no spaces")
+    if len(set(urls)) != len(urls):
+        die("the same URL is listed twice")
+
+
+def _fallbacks(c):
+    f = c.get("fallback_urls") or []
+    return f if isinstance(f, list) else [f]
+
+
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 
 
@@ -137,6 +160,9 @@ def check(quiet=False):
         else:
             need = []
             errs.append(f"type must be proxmox or scale (got {c.get('type')!r})")
+        for u in _fallbacks(c):
+            if not URL_RE.match(str(u)):
+                errs.append(f"fallback_urls entry {u!r} must start with https:// or http://")
         for key, envkey in need:
             if not c.get(key):
                 errs.append(f"missing '{key}'")
@@ -144,7 +170,9 @@ def check(quiet=False):
                 errs.append(f"{c[key]} is not set in .env")
         status = "OK " if not errs else "BAD"
         if not quiet or errs:
+            more = len(_fallbacks(c))
             print(f"  [{status}] {name:<20} {c.get('type', '?'):<8} {c.get('url', '')}"
+                  + (f" (+{more} fallback{'s' * (more > 1)})" if more else "")
                   + (f"   <- {'; '.join(errs)}" if errs else ""))
         problems += bool(errs)
     problems += check_alerts(cfg, env, quiet)
@@ -163,21 +191,23 @@ def add(args):
         die("a cluster name can't start with '-' (it looks like an option)")
     if args.name in names:
         die(f"a cluster named {args.name!r} already exists")
-    if not re.match(r"^https?://\S+$", args.url):
-        die("url must start with https:// (or http://) and contain no spaces")
+    _check_urls(args.url)
+    url, fallbacks = args.url[0], args.url[1:]
 
     slug = re.sub(r"[^A-Za-z0-9]+", "_", args.name).strip("_").upper()
     if args.type == "proxmox":
         envvar = args.env or f"PVE_{slug}_TOKEN"
-        fields = [("type", "proxmox"), ("url", args.url), ("token_id", args.token_id),
+        fields = [("type", "proxmox"), ("url", url), ("token_id", args.token_id),
                   ("token_secret_env", envvar)]
         prompt = f"API token secret for {args.name} (stored in .env as {envvar})"
     else:
         envvar = args.env or f"SCALE_{slug}_PASSWORD"
-        fields = [("type", "scale"), ("url", args.url), ("username", args.user),
+        fields = [("type", "scale"), ("url", url), ("username", args.user),
                   ("password_env", envvar)]
         prompt = f"Password for {args.user} on {args.name} (stored in .env as {envvar})"
     fields.append(("verify_tls", "true" if args.verify_tls else "false"))
+    if fallbacks:
+        fields.append(("fallback_urls", "[" + ", ".join(_q(u) for u in fallbacks) + "]"))
 
     # Work out the indentation already used by the list, so the new entry lines up.
     text = raw
@@ -208,7 +238,7 @@ def add(args):
     # Prove the result is valid and contains our entry before touching anything.
     parsed = load_yaml(new_text, "the new config")
     got = [c for c in parsed.get("clusters", []) if c.get("name") == args.name]
-    if len(got) != 1:
+    if len(got) != 1 or got[0].get("url") != url or _fallbacks(got[0]) != fallbacks:
         die("internal check failed: new entry did not parse as expected; nothing was changed")
 
     secret = os.environ.get("CLUSTER_SECRET")
@@ -322,6 +352,38 @@ def rename(args):
     _apply(args)
 
 
+def set_urls(args):
+    _check_urls(args.urls)
+    raw = open(CONFIG, encoding="utf-8").read()
+    cfg = load_yaml(raw)
+    names = [str(c.get("name")) for c in cfg.get("clusters") or []]
+    lines = raw.splitlines()
+    a, b = _entry_span(lines, args.name)
+    # Drop the entry's url: and fallback_urls: lines (a block-style list's "- item" lines too).
+    keep, skipping, key_indent = [], False, 0
+    for l in lines[a + 1:b]:
+        ind = len(l) - len(l.lstrip())
+        if skipping and l.strip() and (ind > key_indent or (ind == key_indent and l.lstrip().startswith("- "))):
+            continue
+        skipping = False
+        if re.match(r"^\s*(url|fallback_urls):", l):
+            skipping, key_indent = True, ind
+            continue
+        keep.append(l)
+    m = re.match(r"^(\s*)-\s+name:", lines[a])
+    pad = " " * (len(m.group(1)) + 2)
+    new = [pad + f"url: {_q(args.urls[0])}"]
+    if len(args.urls) > 1:
+        new.append(pad + "fallback_urls: [" + ", ".join(_q(u) for u in args.urls[1:]) + "]")
+    lines[a + 1:b] = new + keep
+    text = "\n".join(lines) + "\n"
+    got = [c for c in load_yaml(text, "the new config").get("clusters") or [] if str(c.get("name")) == args.name]
+    if len(got) != 1 or [got[0].get("url"), *_fallbacks(got[0])] != args.urls:
+        die("internal check failed: the addresses did not parse as expected; nothing was changed")
+    _save_checked(lines, names, f"Set {len(args.urls)} address(es) for {args.name!r}")
+    _apply(args)
+
+
 def set_env(args):
     if not ENV_NAME.match(args.name):
         die("name must look like a variable name, e.g. SMTP_PASSWORD or TEAMS_WEBHOOK")
@@ -382,10 +444,14 @@ def main():
     ss = sub.add_parser("set-secret", help="replace the stored secret for an existing cluster")
     ss.add_argument("name")
     ss.add_argument("--apply", action="store_true", help="recreate the dashboard container afterwards")
+    su = sub.add_parser("set-urls", help="replace a cluster's API address(es): first = primary, rest = fallbacks")
+    su.add_argument("name")
+    su.add_argument("urls", nargs="+", metavar="url")
+    su.add_argument("--apply", action="store_true", help="recreate the dashboard container afterwards")
     a = sub.add_parser("add", help="add a cluster")
     a.add_argument("type", choices=["proxmox", "scale"])
     a.add_argument("name")
-    a.add_argument("url")
+    a.add_argument("url", nargs="+", help="API address; give every node's, first = polled first")
     a.add_argument("--token-id", default="monitor@pve!dashboard", help="Proxmox only")
     a.add_argument("--user", default="monitor", help="Scale only")
     a.add_argument("--env", help="name of the .env variable for the secret (default derived from the name)")
@@ -410,6 +476,8 @@ def main():
         remove(args)
     elif args.cmd == "rename":
         rename(args)
+    elif args.cmd == "set-urls":
+        set_urls(args)
     else:
         add(args)
 

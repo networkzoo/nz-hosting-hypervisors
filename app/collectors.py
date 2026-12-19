@@ -2,7 +2,11 @@
 
 Result dict:
   reachable, error, version, nodes: [{name, online}], vms_running, vms_total,
-  cpu_pct, mem_pct, updates_pending (None = unknown)
+  cpu_pct, mem_pct, updates_pending (None = unknown),
+  via (the address that answered), failed_urls ([{url, error}] tried before it, or every one when unreachable)
+
+A cluster can list several node addresses (url + fallback_urls). Any node of a Proxmox cluster answers
+for the whole cluster, so the cluster is only unreachable when none of them answers.
 """
 from urllib.parse import urlparse
 
@@ -10,7 +14,9 @@ import httpx
 
 from .config import ClusterConfig
 
-TIMEOUT = 15.0
+# A dead address fails at connect, so keep that short: with several addresses per cluster a dead
+# primary then costs a few seconds per poll, not 15.
+TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
 
 def _pct(used, total):
@@ -22,11 +28,11 @@ def _sort_vms(vms):
     return sorted(vms, key=lambda v: (not v["running"], v["name"].lower()))
 
 
-async def collect_proxmox(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
+async def collect_proxmox(c: ClusterConfig, client: httpx.AsyncClient, base: str) -> dict:
     headers = {"Authorization": f"PVEAPIToken={c.token_id}={c.token_secret}"}
 
     async def get(path):
-        r = await client.get(f"{c.url}/api2/json{path}", headers=headers)
+        r = await client.get(f"{base}/api2/json{path}", headers=headers)
         r.raise_for_status()
         return r.json()["data"]
 
@@ -63,7 +69,7 @@ async def collect_proxmox(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
         pass
     if len(nodes) == 1 and not nodes[0].get("ip"):
-        nodes[0]["ip"] = urlparse(c.url).hostname
+        nodes[0]["ip"] = urlparse(base).hostname
 
     # What each online node is running, so the dashboard can tell when a cluster was last updated.
     versions = {}
@@ -101,11 +107,11 @@ async def collect_proxmox(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
     }
 
 
-async def collect_scale(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
+async def collect_scale(c: ClusterConfig, client: httpx.AsyncClient, base: str) -> dict:
     auth = (c.username, c.password)
 
     async def get(path):
-        r = await client.get(f"{c.url}/rest/v1/{path}", auth=auth)
+        r = await client.get(f"{base}/rest/v1/{path}", auth=auth)
         r.raise_for_status()
         return r.json()
 
@@ -154,15 +160,25 @@ async def collect_scale(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
 COLLECTORS = {"proxmox": collect_proxmox, "scale": collect_scale}
 
 
+def _err(e: Exception) -> str:
+    return f"{type(e).__name__}: {e}"[:300]
+
+
 async def poll(c: ClusterConfig, client: httpx.AsyncClient | None = None) -> dict:
     """Never raises: failures come back as reachable=False with an error string."""
     own = client is None
     client = client or httpx.AsyncClient(verify=c.verify_tls, timeout=TIMEOUT)
+    failed = []
     try:
-        data = await COLLECTORS[c.type](c, client)
-        return {"reachable": True, "error": "", **data}
-    except Exception as e:  # noqa: BLE001 - any failure means "can't see cluster"
-        return {"reachable": False, "error": f"{type(e).__name__}: {e}"[:300], "nodes": []}
+        for base in c.urls:     # always in order, so a primary that comes back is used (and the warning clears)
+            try:
+                data = await COLLECTORS[c.type](c, client, base)
+            except Exception as e:  # noqa: BLE001 - any failure means "can't see cluster from here"
+                failed.append({"url": base, "error": _err(e)})
+                continue
+            return {"reachable": True, "error": "", "via": base, "failed_urls": failed, **data}
+        error = failed[0]["error"] if len(failed) == 1 else "; ".join(f"{f['url']}: {f['error']}" for f in failed)
+        return {"reachable": False, "error": error[:600], "nodes": [], "failed_urls": failed}
     finally:
         if own:
             await client.aclose()

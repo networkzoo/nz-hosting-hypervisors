@@ -1,5 +1,6 @@
 """Load config.yaml. Secrets are referenced by env-var name, never stored in the file."""
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import yaml
 class ClusterConfig:
     name: str
     type: str  # "proxmox" | "scale"
-    url: str
+    url: str                         # primary API address (also the default for links)
     verify_tls: bool = True
     link: str = ""  # SSO / console URL for the "Open" button (defaults to url)
     # proxmox
@@ -21,6 +22,12 @@ class ClusterConfig:
     password: str = ""
     ssh_user: str = "root"           # used for the "copy ssh command" buttons (Proxmox)
     stale_days: int | None = None    # per-cluster override of alerts.stale_days (0 = off)
+    fallback_urls: list[str] = field(default_factory=list)  # other nodes' API addresses, tried if url fails
+
+    @property
+    def urls(self) -> list[str]:
+        """Every address to try: the primary first, then the fallbacks (duplicates dropped)."""
+        return list(dict.fromkeys([self.url, *self.fallback_urls]))
 
 
 @dataclass
@@ -67,6 +74,18 @@ def _recipients(value) -> list[str]:
     return [str(i).strip() for i in items if str(i).strip()]
 
 
+def _urls(value, cluster) -> list[str]:
+    """`fallback_urls:` may be one address or a list of them."""
+    if not value:
+        return []
+    items = value if isinstance(value, (list, tuple)) else [value]
+    out = [str(i).strip().rstrip("/") for i in items if str(i).strip()]
+    for u in out:
+        if not re.match(r"^https?://\S+$", u):
+            raise ValueError(f"cluster {cluster}: fallback_urls entry {u!r} must start with https:// or http://")
+    return out
+
+
 def load_config(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text()) or {}
     alerts = raw.get("alerts", {}) or {}
@@ -111,6 +130,7 @@ def load_config(path: str | Path) -> Config:
                 password=_secret(c, "password"),
                 ssh_user=c.get("ssh_user", "root"),
                 stale_days=None if c.get("stale_days") is None else int(c["stale_days"]),
+                fallback_urls=_urls(c.get("fallback_urls"), c["name"]),
             )
         )
     return cfg

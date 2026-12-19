@@ -38,7 +38,9 @@ async def poll_cycle(cfg, engine, db):
     for c, r in zip(cfg.clusters, results):
         prev = state.get(c.name, {})
         now = time.time()
-        r["name"], r["type"], r["link"], r["url"] = c.name, c.type, c.link or c.url, c.url
+        # Links (Open, per-node Updates) follow the address that answered, so they work when the primary is down.
+        url = r.get("via") or c.url
+        r["name"], r["type"], r["link"], r["url"] = c.name, c.type, c.link or url, url
         r["ssh_user"] = c.ssh_user
         r["checked_at"] = now
         r["last_ok"] = now if r["reachable"] else prev.get("last_ok")
@@ -49,6 +51,13 @@ async def poll_cycle(cfg, engine, db):
             for k in ("updated_at", "tracking_since", "last_change"):
                 r[k] = prev.get(k)
         r["problems"] = engine.problems(c.name, r)
+        if r["reachable"] and r.get("failed_urls"):
+            # Still up through another node, so no alert, but an address went quiet (IP change, node down).
+            dead = ", ".join(f["url"] for f in r["failed_urls"])
+            r["problems"].append({"key": f"{c.name}:address", "warn": True,
+                                  "text": f"{c.name}: answering via {r['via']}; not answering: {dead}"})
+        elif r["reachable"]:
+            db.unsilence(f"{c.name}:address")     # every address answers again: "silence until fixed" is done
         state[c.name] = r
         await engine.evaluate(c.name, r)
 

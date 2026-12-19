@@ -31,6 +31,9 @@ clusters:
   - name: PVE-Site1
     type: proxmox
     url: https://pve1.example.com:8006
+    # Other nodes of the same cluster, tried in order if url doesn't answer. Any node answers for
+    # the whole cluster, so it only shows UNREACHABLE when none of them answers.
+    # fallback_urls: [https://pve2.example.com:8006, https://100.95.86.33:8006]
     token_id: monitor@pve!dashboard
     token_secret_env: PVE1_TOKEN
     verify_tls: false

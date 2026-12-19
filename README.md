@@ -46,6 +46,7 @@ tells you in **Teams** and/or **email** when something goes wrong.
 |---|---|
 | Update the dashboard | `git pull && docker compose up -d --build` (code is inside the image, so `--build`) |
 | Add / remove / rename a cluster, fix a secret | `python3 deploy/cluster_config.py add\|remove\|rename\|set-secret ...` ([guide](docs/clusters.md)) |
+| Change a cluster's address(es) | `python3 deploy/cluster_config.py set-urls "Name" https://<node1>:8006 https://<node2>:8006 --apply` |
 | Check config and secrets | `python3 deploy/cluster_config.py check` |
 | Store any secret (SMTP password, Teams URL) | `python3 deploy/cluster_config.py set-env NAME` |
 | Send a test alert | `docker compose exec dashboard python -m app.testalert` (`--delay 30`, `--kind down\|stale`, `--cluster NAME` to test with that cluster's real buttons) |
@@ -69,12 +70,16 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 | `deadman_url_env` | Healthchecks ping URL variable (top level) | none |
 | cluster `type` | `proxmox` or `scale` | |
 | cluster `url`, `link` | API address; optional console/SSO link for **Open** | link = url |
+| cluster `fallback_urls` | more addresses for the same cluster (other nodes, LAN + NetBird), tried in order when `url` doesn't answer | none |
 | cluster `token_id` + `token_secret_env` | Proxmox API token | |
 | cluster `username` + `password_env` | Scale read-only user | |
 | cluster `verify_tls` | verify the cluster's HTTPS certificate | **true** (set `false` for self-signed) |
 | cluster `ssh_user` | login used by the SSH (copy) buttons | `root` |
 
 ## Alerts
+- **Several addresses per cluster:** list every node (`fallback_urls`). The cluster is only *unreachable* when no
+  address answers; while it's up through a fallback, **Active problems** shows a warning naming the address that
+  stopped answering (page only, no alert), so an IP change or a dead node doesn't go unnoticed.
 - **What triggers one:** node offline, cluster unreachable, Scale drive unhealthy (each after `fail_threshold` checks); a
   Proxmox cluster with no update seen for `stale_days`.
 - **Buttons / links:** every alert carries **Open <cluster>** (the same address as the page's Open button: your SSO `link`, else the
