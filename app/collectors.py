@@ -11,7 +11,9 @@ import httpx
 
 from .config import ClusterConfig
 
-TIMEOUT = 15.0
+# A dead node address fails at connect, so keep that short: with fallback_urls, a dead main
+# address then costs a few seconds per poll, not 15.
+TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
 
 def _pct(used, total):
@@ -172,7 +174,8 @@ async def poll(c: ClusterConfig, client: httpx.AsyncClient | None = None) -> dic
         for url in urls:
             try:
                 data = await COLLECTORS[c.type](replace(c, url=url), client)
-                return {"reachable": True, "error": "", "polled_url": url, **data}
+                failed = [{"url": u, "error": f"{type(e).__name__}: {e}"[:300]} for u, e in errors]
+                return {"reachable": True, "error": "", "polled_url": url, "failed_urls": failed, **data}
             except httpx.TransportError as e:      # no answer from this node: try the next one
                 errors.append((url, e))
             except Exception as e:  # noqa: BLE001 - any other failure means "can't see cluster"

@@ -10,6 +10,8 @@
   python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [--apply]
   python3 deploy/cluster_config.py add proxmox PVE-Site2 https://10.0.2.11:8006 \
       --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply   # multi-node: other nodes as fallbacks
+  python3 deploy/cluster_config.py set-urls PVE-Site2 https://10.0.2.11:8006 https://10.0.2.12:8006 [--apply]
+      # replace an existing cluster's addresses: first = main url, the rest = fallbacks
   python3 deploy/cluster_config.py add scale   CDAC   https://10.4.33.10 --user monitor [--apply]
 
 `add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
@@ -344,6 +346,42 @@ def rename(args):
     _apply(args)
 
 
+def set_urls(args):
+    urls = [u.rstrip("/") for u in args.urls]
+    for u in urls:
+        if not re.match(r"^https?://\S+$", u):
+            die(f"{u!r}: a URL must start with https:// (or http://) and contain no spaces")
+    if len(set(urls)) != len(urls):
+        die("the same URL is listed twice")
+    raw = open(CONFIG, encoding="utf-8").read()
+    names = [str(c.get("name")) for c in load_yaml(raw).get("clusters") or []]
+    lines = raw.splitlines()
+    a, b = _entry_span(lines, args.name)
+    # Drop the entry's url: and fallback_urls: lines (and a block-style list's "- item" lines).
+    keep, skipping, key_indent = [], False, 0
+    for l in lines[a + 1:b]:
+        ind = len(l) - len(l.lstrip())
+        if skipping and l.strip() and (ind > key_indent or (ind == key_indent and l.lstrip().startswith("- "))):
+            continue
+        skipping = False
+        if re.match(r"^\s*(url|fallback_urls):", l):
+            skipping, key_indent = True, ind
+            continue
+        keep.append(l)
+    q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    pad = " " * (len(re.match(r"^(\s*)-", lines[a]).group(1)) + 2)
+    new = [pad + f"url: {q(urls[0])}"]
+    if len(urls) > 1:
+        new.append(pad + "fallback_urls: [" + ", ".join(q(u) for u in urls[1:]) + "]")
+    lines[a + 1:b] = new + keep
+    got = [c for c in load_yaml("\n".join(lines), "the new config").get("clusters") or []
+           if str(c.get("name")) == args.name]
+    if len(got) != 1 or [str(u).rstrip("/") for u in [got[0].get("url"), *(got[0].get("fallback_urls") or [])]] != urls:
+        die("internal check failed: the addresses did not parse as expected; nothing was changed")
+    _save_checked(lines, names, f"Set {len(urls)} address(es) for {args.name!r}")
+    _apply(args)
+
+
 def set_env(args):
     if not ENV_NAME.match(args.name):
         die("name must look like a variable name, e.g. SMTP_PASSWORD or TEAMS_WEBHOOK")
@@ -404,6 +442,10 @@ def main():
     ss = sub.add_parser("set-secret", help="replace the stored secret for an existing cluster")
     ss.add_argument("name")
     ss.add_argument("--apply", action="store_true", help="recreate the dashboard container afterwards")
+    su = sub.add_parser("set-urls", help="replace a cluster's address(es): first = main url, rest = fallbacks")
+    su.add_argument("name")
+    su.add_argument("urls", nargs="+", metavar="url")
+    su.add_argument("--apply", action="store_true", help="recreate the dashboard container afterwards")
     a = sub.add_parser("add", help="add a cluster")
     a.add_argument("type", choices=["proxmox", "scale"])
     a.add_argument("name")
@@ -434,6 +476,8 @@ def main():
         remove(args)
     elif args.cmd == "rename":
         rename(args)
+    elif args.cmd == "set-urls":
+        set_urls(args)
     else:
         add(args)
 

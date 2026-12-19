@@ -61,13 +61,16 @@ The short version (full guide and troubleshooting: [`docs/clusters.md`](docs/clu
 
 Why fallbacks: every node of a Proxmox cluster serves the same API. With `fallback_urls`, if the first node is down
 the dashboard asks the next one, so the card shows "node offline" instead of the whole cluster as UNREACHABLE, and its
-Open/Updates buttons point at a node that answered. A login error (401/403) is not retried on the other nodes.
+Open/Updates buttons point at a node that answered. A login error (401/403) is not retried on the other nodes. While a fallback is
+answering, **Active problems** shows a warning (page only, no alert) naming the address that stopped answering, so a
+dead node or a changed address (e.g. a NetBird IP) doesn't go unnoticed.
 
 ## Day-to-day
 | Task | Command (on the VM, in `/opt/dashboard`) |
 |---|---|
 | Update the dashboard | `git pull && docker compose up -d --build` (code is inside the image, so `--build`) |
 | Add / remove / rename a cluster, fix a secret | `python3 deploy/cluster_config.py add\|remove\|rename\|set-secret ...` ([guide](docs/clusters.md)) |
+| Change a cluster's address or fallbacks | `python3 deploy/cluster_config.py set-urls "Name" https://<main>:8006 https://<node2>:8006 --apply` |
 | Check config and secrets | `python3 deploy/cluster_config.py check` |
 | Store any secret (SMTP password, Teams URL) | `python3 deploy/cluster_config.py set-env NAME` |
 | Send a test alert | `docker compose exec dashboard python -m app.testalert` (`--delay 30`, `--kind down\|stale`, `--cluster NAME` to test with that cluster's real buttons) |

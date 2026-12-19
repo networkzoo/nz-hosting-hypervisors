@@ -41,9 +41,11 @@ instead of the whole cluster going UNREACHABLE. The node script prints this comm
 python3 deploy/cluster_config.py add proxmox "PVE-Site2" https://10.0.2.11:8006 \
   --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply
 ```
-Already added without fallbacks? Add a line to its block in `config.yaml`, e.g.
-`fallback_urls: [https://10.0.2.12:8006, https://10.0.2.13:8006]`, then `check` and
-`docker compose up -d --force-recreate dashboard`.
+Already added without fallbacks, or an address changed (a NetBird IP after a re-join)? Replace the list; the
+first is the main address, the rest are fallbacks:
+```
+python3 deploy/cluster_config.py set-urls "PVE-Site2" https://10.0.2.11:8006 https://10.0.2.12:8006 https://10.0.2.13:8006 --apply
+```
 Optional extras added to the command: `--user`/`--token-id` only if you changed the defaults; for a different
 SSH login or overdue limit, add `ssh_user: ops` / `stale_days: 45` to that cluster's block in `config.yaml`.
 
@@ -68,6 +70,7 @@ dashboard uses that user). Scale: delete the `monitor` user in its UI.
 ## Other changes
 | I want to... | Command |
 |---|---|
+| Change a cluster's addresses (first = main, rest = fallbacks) | `python3 deploy/cluster_config.py set-urls "Name" https://<main>:8006 https://<node2>:8006 --apply` |
 | Rename a cluster | `python3 deploy/cluster_config.py rename "Old" "New" --apply` |
 | Rename one whose name starts with `-` | `python3 deploy/cluster_config.py rename --apply -- "--odd" "New"` |
 | Fix a wrong or rotated secret | `python3 deploy/cluster_config.py set-secret "Name" --apply` |
@@ -83,6 +86,11 @@ The red text on the card says why:
 | `403` | Logged in, but not allowed to read it | Re-run the node script (it re-applies the read-only role) |
 | timeout / `ConnectError` | The VM can't reach that address | A firewall or routing problem (NetBird route, site firewall). Test from the VM: `curl -sk -o /dev/null -w "%{http_code}\n" https://<address>:8006` |
 | certificate error | TLS verification is on for a self-signed cluster | Leave `verify_tls: false` (the default) |
+
+## If Active problems says "answering via ... not answering: ..."
+The cluster is up; the dashboard is reaching it through a fallback address. The address after "not answering"
+stopped responding: that node is down, or its address changed. Fix it with `set-urls` (or silence the warning
+"until fixed"; it clears itself once the main address answers again). This is a page warning only, never an alert.
 
 ## Good to know
 - The dashboard reads its config when it **starts**. `--apply` handles that. If you ever edit by hand, run
