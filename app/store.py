@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -19,6 +20,48 @@ class EventDB:
             "CREATE TABLE IF NOT EXISTS versions(cluster TEXT PRIMARY KEY, nodes TEXT, "
             "changed_at REAL, first_seen REAL, last_change TEXT)"
         )
+        # Clusters added from the web page (config.yaml clusters are never stored here).
+        # `secret` is the API token secret / password, so the file is kept owner-only.
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS managed_clusters(name TEXT PRIMARY KEY, config TEXT, secret TEXT, "
+            "created REAL, updated REAL)"
+        )
+        self.conn.commit()
+        if path != ":memory:":
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+
+    # --- clusters added from the dashboard ---
+    def managed_clusters(self) -> list[dict]:
+        """[{name, config: {...}, secret}] in the order they were added."""
+        out = []
+        for n, c, s in self.conn.execute("SELECT name, config, secret FROM managed_clusters ORDER BY created"):
+            try:
+                cfg = json.loads(c)
+            except (TypeError, ValueError):
+                continue                      # unreadable row: skip it rather than stop all polling
+            if isinstance(cfg, dict):
+                out.append({"name": n, "config": cfg, "secret": s or ""})
+        return out
+
+    def save_managed(self, name: str, config: dict, secret: str | None, now: float | None = None):
+        """Insert or update. secret=None keeps the stored one (editing without retyping it)."""
+        now = time.time() if now is None else now
+        row = self.conn.execute("SELECT secret, created FROM managed_clusters WHERE name=?", (name,)).fetchone()
+        if row:
+            self.conn.execute("UPDATE managed_clusters SET config=?, secret=?, updated=? WHERE name=?",
+                              (json.dumps(config), row[0] if secret is None else secret, now, name))
+        else:
+            self.conn.execute("INSERT INTO managed_clusters VALUES(?,?,?,?,?)",
+                              (name, json.dumps(config), secret or "", now, now))
+        self.conn.commit()
+
+    def delete_managed(self, name: str) -> bool:
+        cur = self.conn.execute("DELETE FROM managed_clusters WHERE name=?", (name,))
+        self.conn.commit()
+        return cur.rowcount > 0
 
     def add_event(self, cluster, kind, message):
         self.conn.execute("INSERT INTO events VALUES(?,?,?,?)", (time.time(), cluster, kind, message))

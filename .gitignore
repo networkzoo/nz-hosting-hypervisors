@@ -5,3 +5,5 @@ config.yaml
 .env
 data/
 caddy/auth.caddy
+*.bak
+*.patch
