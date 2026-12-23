@@ -75,6 +75,7 @@ dead node or a changed address (e.g. a NetBird IP) doesn't go unnoticed.
 | Store any secret (SMTP password, Teams URL) | `python3 deploy/cluster_config.py set-env NAME` |
 | Send a test alert | `docker compose exec dashboard python -m app.testalert` (`--delay 30`, `--kind down\|stale`, `--cluster NAME` to test with that cluster's real buttons) |
 | Reset the web password | `deploy/set-password.sh admin && docker compose restart caddy` |
+| Check the VM matches the repo (read-only) | `bash deploy/compare-live.sh` (add `--patch` to save uncommitted edits for review) |
 | See logs | `docker compose logs -f dashboard` |
 
 ## Configuration (`config.yaml`)
