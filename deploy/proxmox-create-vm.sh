@@ -7,12 +7,12 @@ VMID=${VMID:-9100}
 NAME=${NAME:-nz-dashboard}
 STORAGE=${STORAGE:-local-lvm}          # where the VM disk lives
 SNIPPETS=${SNIPPETS:-local}            # storage with 'Snippets' content enabled
-BRIDGE=${BRIDGE:-vmbr1}
+BRIDGE=${BRIDGE:-vmbr0}
 VLAN=${VLAN:-}                         # e.g. 20, or empty for untagged
 IP_CIDR=${IP_CIDR:-}                   # e.g. 10.0.20.50/24  (required)
 GATEWAY=${GATEWAY:-}                   # e.g. 10.0.20.1      (required)
 DNS=${DNS:-1.1.1.1}
-ADMIN_CIDR=${ADMIN_CIDR:-}             # who may SSH in; comma-separated, e.g. 10.10.0.0/24,172.16.124.0/24 (required)
+ADMIN_CIDR=${ADMIN_CIDR:-}             # who may SSH in; comma-separated, e.g. 192.0.2.0/24,198.51.100.0/24 (required)
 SSH_KEY_FILE=${SSH_KEY_FILE:-/root/.ssh/id_ed25519.pub}
 DISK_GB=${DISK_GB:-20}
 MEM_MB=${MEM_MB:-2048}
@@ -45,7 +45,7 @@ RULES=""
 IFS=',' read -ra CIDRS <<< "$ADMIN_CIDR"
 for c in "${CIDRS[@]}"; do
   c=${c// /}
-  [[ $c =~ ^[0-9.]+/[0-9]+$ ]] || { echo "Bad ADMIN_CIDR entry '$c' (want e.g. 10.10.0.0/24)" >&2; exit 1; }
+  [[ $c =~ ^[0-9.]+/[0-9]+$ ]] || { echo "Bad ADMIN_CIDR entry '$c' (want e.g. 192.0.2.0/24)" >&2; exit 1; }
   RULES+="  - ufw allow from $c to any port 22 proto tcp"$'\n'
 done
 RULES=${RULES%$'\n'}

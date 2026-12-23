@@ -6,7 +6,7 @@
 # a certificate warning anyway (self-signed), so the name mismatch changes nothing for the user.
 #
 # DASH_HOSTS (in .env) optionally lists extra names to get their own certificates, comma + space
-# separated, e.g.  DASH_HOSTS=nz-dashboard, 10.10.0.239
+# separated, e.g.  DASH_HOSTS=dashboard.example.lan, 192.0.2.10
 #
 # Login users live in caddy/auth.caddy (created by deploy/set-password.sh, never committed).
 {

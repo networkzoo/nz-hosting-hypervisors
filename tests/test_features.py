@@ -100,11 +100,11 @@ async def test_stale_alert_fires_once_reminds_weekly_and_recovers(monkeypatch):
 
 def test_teams_payload_is_an_adaptive_card_and_text_is_plain():
     eng, _ = mk(Config(webhook_format="teams"))
-    p = eng.webhook_payload("down", "Aviary is unreachable")
+    p = eng.webhook_payload("down", "Site-A is unreachable")
     card = p["attachments"][0]
     assert p["type"] == "message" and card["contentType"] == "application/vnd.microsoft.card.adaptive"
     assert card["content"]["type"] == "AdaptiveCard"
-    assert card["content"]["body"][0]["color"] == "Attention" and card["content"]["body"][1]["text"] == "Aviary is unreachable"
+    assert card["content"]["body"][0]["color"] == "Attention" and card["content"]["body"][1]["text"] == "Site-A is unreachable"
     assert eng.webhook_payload("stale", "x")["attachments"][0]["content"]["body"][0]["color"] == "Warning"
     assert eng.webhook_payload("recovered", "x")["attachments"][0]["content"]["body"][0]["color"] == "Good"
     plain, _ = mk(Config(webhook_format="text"))
@@ -198,11 +198,11 @@ def test_recipients_accept_string_list_and_commas(tmp_path):
 
 
 def test_teams_mention_only_on_down_and_stale_and_only_when_configured():
-    eng, _ = mk(Config(webhook_format="teams", teams_mention=["gord.hynes@networkzoo.ca"]))
+    eng, _ = mk(Config(webhook_format="teams", teams_mention=["ops.person@example.com"]))
     card = eng.webhook_payload("down", "x")["attachments"][0]["content"]
     ent = card["msteams"]["entities"][0]
-    assert ent["type"] == "mention" and ent["mentioned"]["id"] == "gord.hynes@networkzoo.ca"
-    assert ent["text"] == "<at>Gord</at>" and any("<at>Gord</at>" in b["text"] for b in card["body"])
+    assert ent["type"] == "mention" and ent["mentioned"]["id"] == "ops.person@example.com"
+    assert ent["text"] == "<at>Ops</at>" and any("<at>Ops</at>" in b["text"] for b in card["body"])
     assert "msteams" in eng.webhook_payload("stale", "x")["attachments"][0]["content"]
     assert "msteams" not in eng.webhook_payload("recovered", "x")["attachments"][0]["content"]
     plain, _ = mk(Config(webhook_format="teams"))
@@ -342,7 +342,7 @@ def test_silence_api_roundtrip_shows_in_clusters(monkeypatch):
 # ---------- link buttons on alerts ----------
 def link_cfg(**kw):
     cfg = Config(webhook_format="teams", **kw)
-    cfg.clusters = [ClusterConfig("St550", "proxmox", "https://172.16.124.11:8006", link="https://sso.example/st550"),
+    cfg.clusters = [ClusterConfig("St550", "proxmox", "https://198.51.100.11:8006", link="https://sso.example/st550"),
                     ClusterConfig("Plain", "proxmox", "https://10.0.0.5:8006"),
                     ClusterConfig("Scale1", "scale", "https://s1")]
     return cfg
@@ -366,7 +366,7 @@ def test_overdue_cards_also_link_to_the_nodes_updates_page_and_down_cards_do_not
     eng.first_online["St550"] = "st550"
     acts = card_of(eng, "stale", "St550")["actions"]
     assert [x["title"] for x in acts] == ["Open St550", "Updates page (st550)"]
-    assert acts[1]["url"] == "https://172.16.124.11:8006/#v1:0:=node%2Fst550:4:31::::7::"          # matches the page's pattern
+    assert acts[1]["url"] == "https://198.51.100.11:8006/#v1:0:=node%2Fst550:4:31::::7::"          # matches the page's pattern
     assert [x["title"] for x in card_of(eng, "down", "St550")["actions"]] == ["Open St550"]
     eng.first_online["Plain"] = "node/with space"
     assert card_of(eng, "stale", "Plain")["actions"][1]["url"].endswith("#v1:0:=node%2Fnode%2Fwith%20space:4:31::::7::")

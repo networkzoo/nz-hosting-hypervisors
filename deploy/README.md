@@ -6,10 +6,10 @@
 
 ## Create the VM
 ```
-IP_CIDR=10.10.0.239/24 GATEWAY=10.10.0.254 ADMIN_CIDR=10.10.0.0/24,172.16.124.0/24 VLAN=1010 BRIDGE=vmbr1 \
+IP_CIDR=192.0.2.10/24 GATEWAY=192.0.2.1 ADMIN_CIDR=192.0.2.0/24,198.51.100.0/24 VLAN=20 BRIDGE=vmbr0 \
   ./deploy/proxmox-create-vm.sh
 ```
-Defaults: bridge vmbr1, VMID 9100, 2 vCPU, 2 GB RAM, 20 GB disk, auto-start on boot, UEFI. Override with env vars (see script header).
+Defaults: bridge vmbr0 (set `BRIDGE=` to the one your network uses), VMID 9100, 2 vCPU, 2 GB RAM, 20 GB disk, auto-start on boot, UEFI. Override with env vars (see script header).
 The VM boots, installs Docker/ufw/etc., reboots once, then is ready. Login: `ssh ops@<ip>` (key only).
 
 Installed by hand from the ISO instead? Run `deploy/bootstrap.sh` as root in the VM.
@@ -19,7 +19,7 @@ Installed by hand from the ISO instead? Run `deploy/bootstrap.sh` as root in the
 ssh ops@<ip>
 ssh-keygen -t ed25519 -f ~/.ssh/deploy -N ""      # then add ~/.ssh/deploy.pub as a read-only Deploy key
                                                   # (GitHub repo > Settings > Deploy keys)
-GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy" git clone -b <branch> git@github.com:networkzoo/nz-hosting-hypervisors.git /opt/dashboard
+GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy" git clone -b main git@github.com:networkzoo/nz-hosting-hypervisors.git /opt/dashboard
 cd /opt/dashboard
 cp config.example.yaml config.yaml && cp .env.example .env    # edit both
 deploy/set-password.sh admin                                  # dashboard login (do this BEFORE docker compose up)
@@ -35,11 +35,11 @@ It creates a read-only `monitor@pve` user and a `dashboard` API token, tests it,
 ## Adding clusters to the dashboard (no hand-editing YAML)
 On the VM, from `/opt/dashboard`:
 ```
-python3 deploy/cluster_config.py add proxmox "Aviary" https://172.16.124.30:8006 --apply
-python3 deploy/cluster_config.py add scale   "CDAC"   https://10.4.33.10 --user monitor --apply
+python3 deploy/cluster_config.py add proxmox "Site-A" https://198.51.100.30:8006 --apply
+python3 deploy/cluster_config.py add scale   "Site-B"   https://203.0.113.10 --user monitor --apply
 python3 deploy/cluster_config.py check      # validates config.yaml and that every secret is in .env
 python3 deploy/cluster_config.py list
-python3 deploy/cluster_config.py set-secret Aviary --apply   # replace a wrong/rotated secret
+python3 deploy/cluster_config.py set-secret Site-A --apply   # replace a wrong/rotated secret
 python3 deploy/cluster_config.py set-env SMTP_PASSWORD --apply   # store ANY secret in .env (hidden prompt)
 python3 deploy/cluster_config.py rename OLD NEW --apply      # rename:  rename -- "--odd-name" NEW
 python3 deploy/cluster_config.py remove NAME --drop-secret --apply
@@ -83,7 +83,7 @@ Overdue-update alerts are reminders, not outages. To keep them out of the outage
    then `docker compose exec dashboard python -m app.testalert --kind stale` (should land in the new channel).
 
 ## Muting an alert from Teams
-Set `alerts.dashboard_url` (e.g. `https://10.10.0.239`). Alert cards then get Silence buttons that open a confirm page
+Set `alerts.dashboard_url` (e.g. `https://dashboard.example.lan`). Alert cards then get Silence buttons that open a confirm page
 on the dashboard; one tap on Confirm silences that one problem (same as the page's Silence menu). It works from the
 Teams phone app when the phone can reach the dashboard (NetBird/VPN), and it sits behind the dashboard login.
 
