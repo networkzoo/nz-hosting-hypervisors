@@ -33,7 +33,7 @@ if ! command -v docker >/dev/null || ! docker compose ps --status running 2>/dev
   echo "(the dashboard container is not running, or docker isn't available to this user, so nothing to compare)"
 else
   IMG=$(docker compose images -q dashboard 2>/dev/null | head -1)
-  [[ -n $IMG ]] && echo "image built: $(docker inspect -f '{{.Created}}' "$IMG" 2>/dev/null | cut -c1-19)   (checkout last changed: $(git log -1 --format=%cd --date=format:'%Y-%m-%dT%H:%M:%S'))"
+  [[ -n $IMG ]] && echo "image built (UTC): $(docker inspect -f '{{.Created}}' "$IMG" 2>/dev/null | cut -c1-19)   |   checkout last changed (UTC): $(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%dT%H:%M:%S')"
   # One command, run in both places, so both sides list exactly the same kinds of files.
   REMOTE='cd /srv && find app -type f \( -name "*.py" -o -name "*.html" -o -name "*.png" \) ! -path "*/__pycache__/*" | sort | xargs sha256sum'
   local_h=$(sh -c "${REMOTE#cd /srv && }" 2>/dev/null)
