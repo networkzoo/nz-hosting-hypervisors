@@ -2,7 +2,7 @@
 # Rendered by proxmox-create-vm.sh (placeholders: __HOSTNAME__, __SSH_KEY__, __UFW_SSH_RULES__).
 hostname: __HOSTNAME__
 manage_etc_hosts: true
-timezone: Pacific/Auckland
+timezone: UTC            # set your own, e.g. America/Vancouver
 
 users:
   - name: ops

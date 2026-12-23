@@ -3,16 +3,16 @@
 
   python3 deploy/cluster_config.py check
   python3 deploy/cluster_config.py list
-  python3 deploy/cluster_config.py set-secret Aviary [--apply]   # replace a wrong/rotated secret
+  python3 deploy/cluster_config.py set-secret Site-A [--apply]   # replace a wrong/rotated secret
   python3 deploy/cluster_config.py set-env SMTP_PASSWORD [--apply]   # store any secret in .env (hidden prompt)
   python3 deploy/cluster_config.py rename OLD NEW [--apply]      # use `rename -- "--odd" NEW` if OLD starts with -
   python3 deploy/cluster_config.py remove NAME [--drop-secret] [--apply]
-  python3 deploy/cluster_config.py add proxmox Aviary https://172.16.124.30:8006 [--apply]
+  python3 deploy/cluster_config.py add proxmox Site-A https://198.51.100.30:8006 [--apply]
   python3 deploy/cluster_config.py add proxmox PVE-Site2 https://10.0.2.11:8006 \
       --fallback https://10.0.2.12:8006,https://10.0.2.13:8006 --apply   # multi-node: other nodes as fallbacks
   python3 deploy/cluster_config.py set-urls PVE-Site2 https://10.0.2.11:8006 https://10.0.2.12:8006 [--apply]
       # replace an existing cluster's addresses: first = main url, the rest = fallbacks
-  python3 deploy/cluster_config.py add scale   CDAC   https://10.4.33.10 --user monitor [--apply]
+  python3 deploy/cluster_config.py add scale   Site-B   https://203.0.113.10 --user monitor [--apply]
 
 `add` asks for the secret (hidden input) and stores it in .env, so nothing sensitive is typed on
 the command line. --apply recreates the dashboard container afterwards. A backup of config.yaml

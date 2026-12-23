@@ -5,6 +5,7 @@
   and secrets out of the cloud sync.
 
 .DESCRIPTION
+  Repos are listed in dev-setup.repos.json (local, not committed): copy dev-setup.repos.example.json and edit it.
   For each repo in $Repos below, in this order:
     1. already in <DevRoot>\<name>      -> nothing to do (shows git status)
     2. found in the OneDrive library    -> MOVED to <DevRoot>\<name> (files, .git and ignored files
@@ -30,19 +31,22 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$DevRoot = 'C:\dev',
-    [string]$LegacyRoot = (Join-Path $env:USERPROFILE 'Network Zoo\Sanctuary - Documents\Claude Projects'),
+    [string]$LegacyRoot = (Join-Path $env:USERPROFILE 'OneDrive'),     # the synced folder the repos are in today
+    [string]$ReposFile = (Join-Path $PSScriptRoot 'dev-setup.repos.json'),
     [switch]$EnableLongPaths
 )
 $ErrorActionPreference = 'Stop'
 
-# Name   = folder created under DevRoot
-# Legacy = folder name inside LegacyRoot where it used to live
-# Url/Branch = used only when it has to be cloned (leave Url empty to skip cloning)
-$Repos = @(
-    @{ Name = 'doc-manager';            Legacy = 'doc-manager';                  Url = 'https://github.com/networkzoo/doc-manager.git';             Branch = 'main' },
-    @{ Name = 'hypervisor-web';          Legacy = 'Scale and Prox hosted page';   Url = 'https://github.com/networkzoo/nz-hosting-hypervisors.git';  Branch = 'main' },
-    @{ Name = 'tools';                  Legacy = 'Tools (tools.networkzoo.ca)';  Url = 'https://github.com/networkzoo/networkzoo-tools.git';       Branch = 'master' }
-)
+# The repo list lives in a local file so nothing about your own repos or folders is committed:
+#   copy dev-setup.repos.example.json to dev-setup.repos.json (same folder) and edit it.
+#   Name   = folder created under DevRoot
+#   Legacy = folder name inside LegacyRoot where it used to live
+#   Url/Branch = used only when it has to be cloned (leave Url empty to skip cloning)
+if (-not (Test-Path -LiteralPath $ReposFile)) {
+    throw "Repo list not found: $ReposFile`nCopy dev-setup.repos.example.json to dev-setup.repos.json and edit it (or pass -ReposFile)."
+}
+$Repos = @(Get-Content -Raw -LiteralPath $ReposFile | ConvertFrom-Json)
+if ($Repos.Count -eq 0) { throw "No repos listed in $ReposFile" }
 
 function Write-Step($msg) { Write-Host ">> $msg" -ForegroundColor Cyan }
 function Write-Warn($msg) { Write-Host "   WARNING: $msg" -ForegroundColor Yellow }
@@ -118,6 +122,6 @@ foreach ($r in $Repos) {
 
 Write-Host ""
 Write-Step "Done. Next steps"
-Write-Host "   * doc-manager: cd $DevRoot\doc-manager ; pnpm install   (needs Node + pnpm)"
+Write-Host "   * Projects with dependencies: cd into the repo under $DevRoot and run its install (e.g. pnpm install)."
 Write-Host "   * Resume OneDrive/SharePoint sync, then check the old library folders are gone."
 Write-Host "   * Delete %USERPROFILE%\env.local.bak once the app runs from the new location."

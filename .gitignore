@@ -7,3 +7,4 @@ data/
 caddy/auth.caddy
 *.bak
 *.patch
+scripts/windows/dev-setup.repos.json

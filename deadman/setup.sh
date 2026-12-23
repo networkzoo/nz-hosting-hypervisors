@@ -36,11 +36,11 @@ else SECRET=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'); fi
 
 read -rp "Set up email alerts from the watchdog now? (recommended) [Y/n]: " WANT_MAIL
 if [[ ! ${WANT_MAIL:-Y} =~ ^[Nn] ]]; then
-  read -rp "  SMTP server [mail.smtp2go.com]: " EH;   EH=${EH:-mail.smtp2go.com}
-  read -rp "  SMTP port [2525]: " EP;                 EP=${EP:-2525}
+  read -rp "  SMTP server [smtp.example.com]: " EH;   EH=${EH:-smtp.example.com}
+  read -rp "  SMTP port [587]: " EP;                 EP=${EP:-587}
   read -rp "  SMTP username: " EU
   read -rsp "  SMTP password (hidden): " EW; echo
-  read -rp "  'From' address [alerts@networkzoo.ca]: " EF; EF=${EF:-alerts@networkzoo.ca}
+  read -rp "  'From' address [alerts@example.com]: " EF; EF=${EF:-alerts@example.com}
   [[ $EW != *"'"* ]] || die "the SMTP password can't contain a single quote (') - edit .env by hand instead"
   {
     echo "DEFAULT_FROM_EMAIL='$EF'"

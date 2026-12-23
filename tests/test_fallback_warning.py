@@ -108,9 +108,9 @@ def test_set_urls_replaces_addresses_and_keeps_everything_else(cli, before):
     cfgfile.write_text("clusters:\n  - name: PFH\n    type: proxmox\n" + before +
                        "    token_id: \"monitor@pve!dashboard\"\n    verify_tls: false\n"
                        "  - name: Other\n    type: proxmox\n    url: https://other:8006\n")
-    run_cli("set-urls", "PFH", "https://100.95.86.33:8006", "https://192.168.125.222:8006/")
+    run_cli("set-urls", "PFH", "https://198.51.100.33:8006", "https://203.0.113.222:8006/")
     pfh, other = load_config(cfgfile).clusters
-    assert (pfh.url, pfh.fallback_urls) == ("https://100.95.86.33:8006", ["https://192.168.125.222:8006"])
+    assert (pfh.url, pfh.fallback_urls) == ("https://198.51.100.33:8006", ["https://203.0.113.222:8006"])
     assert (pfh.token_id, pfh.verify_tls) == ("monitor@pve!dashboard", False)
     assert (other.url, other.fallback_urls) == ("https://other:8006", [])
     assert (cfgfile.parent / "config.yaml.bak").exists()
@@ -124,7 +124,7 @@ def test_set_urls_rejects_bad_input_without_touching_the_file(cli):
     cfgfile, run_cli = cli
     text = "clusters:\n  - name: PFH\n    type: proxmox\n    url: https://a:8006\n"
     cfgfile.write_text(text)
-    for argv in (("set-urls", "PFH", "192.168.125.201:8006"),
+    for argv in (("set-urls", "PFH", "203.0.113.201:8006"),
                  ("set-urls", "PFH", "https://a:8006", "https://a:8006/"),
                  ("set-urls", "Nope", "https://a:8006")):
         with pytest.raises(SystemExit):

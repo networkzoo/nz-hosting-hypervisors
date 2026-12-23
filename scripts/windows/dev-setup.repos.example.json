@@ -1,0 +1,14 @@
+[
+  {
+    "Name": "my-app",
+    "Legacy": "my-app",
+    "Url": "https://github.com/your-org/my-app.git",
+    "Branch": "main"
+  },
+  {
+    "Name": "my-tools",
+    "Legacy": "Some Folder Name",
+    "Url": "https://github.com/your-org/my-tools.git",
+    "Branch": "main"
+  }
+]
