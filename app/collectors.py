@@ -1,9 +1,10 @@
 """Poll cluster APIs and normalise to a common shape.
 
 Result dict:
-  reachable, error, version, nodes: [{name, online}], vms_running, vms_total,
+  reachable, error, no_answer (only when not reachable: no address responded at all), version, nodes: [{name, online}], vms_running, vms_total,
   cpu_pct, mem_pct, updates_pending (None = unknown)
 """
+import ssl
 from dataclasses import replace
 from urllib.parse import urlparse
 
@@ -154,6 +155,24 @@ async def collect_scale(c: ClusterConfig, client: httpx.AsyncClient) -> dict:
     }
 
 
+def is_no_answer(e: BaseException) -> bool:
+    """True when nothing at all came back from the address (timeout, no route, DNS): what a power cut, an
+    internet outage or a VPN tunnel being down looks like. A refused connection, a certificate error or
+    any HTTP status means something at the site did answer, so those are not "no answer"."""
+    if not isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return False
+    todo, seen = [e], set()
+    while todo:                        # the reason sits in the exception chain (anyio may group several)
+        x = todo.pop()
+        if x is None or id(x) in seen:
+            continue
+        seen.add(id(x))
+        if isinstance(x, (ConnectionRefusedError, ssl.SSLError)):
+            return False
+        todo += [x.__cause__, x.__context__, *getattr(x, "exceptions", ())]
+    return True
+
+
 COLLECTORS = {"proxmox": collect_proxmox, "scale": collect_scale}
 
 
@@ -186,7 +205,8 @@ async def poll(c: ClusterConfig, client: httpx.AsyncClient | None = None) -> dic
             msg = f"{type(e).__name__}: {e}"
         else:
             msg = "; ".join(f"{urlparse(u).hostname}: {type(e).__name__}: {e}" for u, e in errors)
-        return {"reachable": False, "error": msg[:300], "nodes": []}
+        return {"reachable": False, "error": msg[:300], "nodes": [],
+                "no_answer": all(is_no_answer(e) for _, e in errors)}
     finally:
         if own:
             await client.aclose()

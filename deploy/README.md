@@ -83,7 +83,8 @@ Overdue-update alerts are reminders, not outages. To keep them out of the outage
    then `docker compose exec dashboard python -m app.testalert --kind stale` (should land in the new channel).
 
 ## Muting an alert from Teams
-Set `alerts.dashboard_url` (e.g. `https://dashboard.example.lan`). Alert cards then get Silence buttons that open a confirm page
+Set `alerts.dashboard_url` (e.g. `https://dashboard.example.lan`). Cards for alerts that repeat then get Silence buttons (a
+cluster or node being offline alerts only once unless `alerts.offline_repeat_hours` is set) that open a confirm page
 on the dashboard; one tap on Confirm silences that one problem (same as the page's Silence menu). It works from the
 Teams phone app when the phone can reach the dashboard (NetBird/VPN), and it sits behind the dashboard login.
 

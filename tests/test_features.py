@@ -241,7 +241,7 @@ def mk2(**cfg):
 
 
 async def test_down_repeats_hourly_with_how_long_and_recovers(monkeypatch):
-    t = clock(monkeypatch); eng, sent, db = mk2()
+    t = clock(monkeypatch); eng, sent, db = mk2(offline_repeat_hours=1)
     await eng.evaluate("c", down()); assert len(sent) == 1
     t[0] += 30 * 60; await eng.evaluate("c", down()); assert len(sent) == 1           # not yet
     t[0] += 31 * 60; await eng.evaluate("c", down())                                  # 61 min
@@ -251,8 +251,8 @@ async def test_down_repeats_hourly_with_how_long_and_recovers(monkeypatch):
     assert [e["kind"] for e in db.recent()] == ["recovered", "down"]                    # reminders aren't history spam
 
 
-async def test_repeat_hours_zero_disables_reminders(monkeypatch):
-    t = clock(monkeypatch); eng, sent, _ = mk2(repeat_hours=0)
+async def test_offline_alerts_once_even_with_repeat_hours_set(monkeypatch):
+    t = clock(monkeypatch); eng, sent, _ = mk2(repeat_hours=1)
     await eng.evaluate("c", down()); t[0] += 5 * HOUR; await eng.evaluate("c", down())
     assert len(sent) == 1
 
@@ -267,7 +267,7 @@ async def test_silencing_before_the_first_alert_then_it_fires_when_the_silence_e
 
 
 async def test_silencing_an_active_alert_stops_reminders_until_it_expires(monkeypatch):
-    t = clock(monkeypatch); eng, sent, db = mk2()
+    t = clock(monkeypatch); eng, sent, db = mk2(offline_repeat_hours=1)
     await eng.evaluate("c", down()); assert len(sent) == 1
     db.silence("c|node|n1", t[0] + 3 * HOUR)
     t[0] += 2 * HOUR; await eng.evaluate("c", down()); assert len(sent) == 1           # reminder due but silenced
@@ -448,7 +448,7 @@ def test_updates_format_is_validated(tmp_path):
 
 # ---------- silence buttons on cards + confirm page ----------
 def test_cards_carry_silence_buttons_to_the_confirm_page_when_dashboard_url_set():
-    eng = AlertEngine(link_cfg(dashboard_url="https://dash.example/"), EventDB(":memory:"))
+    eng = AlertEngine(link_cfg(dashboard_url="https://dash.example/", offline_repeat_hours=1), EventDB(":memory:"))
     acts = eng.webhook_payload("down", "m", "Plain", key="Plain|node|pve 2")["attachments"][0]["content"]["actions"]
     assert [a["title"] for a in acts] == ["Open Plain", "Open dashboard", "Silence 4h", "Silence until fixed"]
     assert acts[2]["url"] == "https://dash.example/mute?key=Plain%7Cnode%7Cpve+2&hours=4"
@@ -457,6 +457,9 @@ def test_cards_carry_silence_buttons_to_the_confirm_page_when_dashboard_url_set(
     assert [a["title"] for a in stale][-2:] == ["Silence 7d", "Silence until updated"] and stale[-2]["url"].endswith("hours=168")
     rec = eng.webhook_payload("recovered", "m", "Plain", key="Plain|node|pve 2")["attachments"][0]["content"]["actions"]
     assert not any(a["title"].startswith("Silence") for a in rec)
+    once = AlertEngine(link_cfg(dashboard_url="https://dash.example/"), EventDB(":memory:"))    # alerts once: nothing to silence
+    acts = once.webhook_payload("down", "m", "Plain", key="Plain|node|pve 2")["attachments"][0]["content"]["actions"]
+    assert [a["title"] for a in acts] == ["Open Plain", "Open dashboard"]
     no_dash = AlertEngine(link_cfg(), EventDB(":memory:"))
     assert not any(a["title"].startswith("Silence")
                    for a in no_dash.webhook_payload("down", "m", "Plain", key="Plain|cluster")["attachments"][0]["content"]["actions"])
