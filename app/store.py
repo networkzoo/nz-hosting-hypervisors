@@ -20,6 +20,10 @@ class EventDB:
             "CREATE TABLE IF NOT EXISTS versions(cluster TEXT PRIMARY KEY, nodes TEXT, "
             "changed_at REAL, first_seen REAL, last_change TEXT)"
         )
+        # Problems already alerted, so a restart neither repeats them nor loses their "recovered" message.
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY, kind TEXT, first REAL, last REAL, sent INTEGER)"
+        )
         # Clusters added from the web page (config.yaml clusters are never stored here).
         # `secret` is the API token secret / password, so the file is kept owner-only.
         self.conn.execute(
@@ -95,6 +99,21 @@ class EventDB:
 
     def is_silenced(self, key: str, now: float | None = None) -> bool:
         return key in self.silences(now)
+
+    # --- problems we have alerted on and that haven't recovered yet ---
+    def alerts(self) -> dict[str, dict]:
+        """{key: {kind, first, last, sent}}; sent=False means no channel accepted the message yet."""
+        return {k: {"kind": kind, "first": first, "last": last, "sent": bool(sent)}
+                for k, kind, first, last, sent in self.conn.execute("SELECT key, kind, first, last, sent FROM alerts")}
+
+    def save_alert(self, key: str, a: dict):
+        self.conn.execute("INSERT OR REPLACE INTO alerts VALUES(?,?,?,?,?)",
+                          (key, a["kind"], a["first"], a["last"], int(a["sent"])))
+        self.conn.commit()
+
+    def delete_alert(self, key: str):
+        self.conn.execute("DELETE FROM alerts WHERE key=?", (key,))
+        self.conn.commit()
 
     def observe_version(self, cluster: str, nodes: dict, now: float | None = None) -> dict:
         """Record what each node runs; note when it changes.

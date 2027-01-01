@@ -57,7 +57,8 @@ class Config:
     teams_mention: list[str] = field(default_factory=list)  # Teams: @mention these accounts on DOWN/overdue alerts (push notification)
     stale_days: int = 30             # alert when a Proxmox cluster shows no update for this many days (0 = off)
     stale_reminder_days: int = 7     # repeat the stale alert this often while it stays stale
-    repeat_hours: float = 1.0        # re-alert this often while something stays down (0 = never repeat)
+    repeat_hours: float = 1.0        # re-alert this often while a fault (bad drives) lasts (0 = never repeat)
+    offline_repeat_hours: float = 0.0   # the same for a cluster or node being offline (0 = alert once per outage)
     dashboard_url: str = ""          # if set, alert cards/emails also get an "Open dashboard" link
     deadman_url: str = ""            # pinged after every successful poll cycle
     ui_cluster_management: bool = True   # allow adding/editing/removing clusters from the web page
@@ -110,6 +111,7 @@ def load_config(path: str | Path) -> Config:
         stale_days=int(alerts.get("stale_days", 30)),
         stale_reminder_days=int(alerts.get("stale_reminder_days", 7)),
         repeat_hours=float(alerts.get("repeat_hours", 1)),
+        offline_repeat_hours=float(alerts.get("offline_repeat_hours", 0)),
         dashboard_url=str(alerts.get("dashboard_url", "") or "").strip(),
         deadman_url=_secret(raw, "deadman_url"),
         ui_cluster_management=bool(raw.get("ui_cluster_management", True)),

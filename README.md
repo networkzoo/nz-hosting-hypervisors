@@ -17,7 +17,8 @@ tells you in **Teams** and/or **email** when something goes wrong.
 **What it does for you**
 - Polls every cluster read-only (default every 60 s).
 - Alerts when a **node goes offline** or a **cluster is unreachable** (after 2 failed checks, so blips don't page you),
-  **re-alerts every hour** while it stays down, and says when it recovers. Teams cards can **@mention** you so the phone pushes.
+  **once per outage**, and says when it recovers. A site that gives no answer at all (power, internet or VPN tunnel) is
+  worded differently from a cluster that has a fault. Teams cards can **@mention** you so the phone pushes.
 - Alerts if a Proxmox cluster shows **no update for 30 days** (reminder weekly). Scale is tracked but never alerts.
 - An optional **dead-man's switch**: it pings an external Healthchecks after every poll cycle, so you hear about it if the
   dashboard itself (or its VM) dies (and sends a *fail* signal at once if a poll cycle crashes).
@@ -26,7 +27,7 @@ tells you in **Teams** and/or **email** when something goes wrong.
  browser ──https──> Caddy (login + TLS) ──> dashboard app (FastAPI, polls every cluster)
                                               ├─ Proxmox API  (read-only token)
                                               ├─ Scale REST API (read-only user)
-                                              ├─ SQLite  data/events.db  (events, silences, version history)
+                                              ├─ SQLite  data/events.db  (events, alert state, silences, version history)
                                               ├─> Teams webhook / SMTP email   (alerts)
                                               └─> Healthchecks ping            (dead-man's switch)
 ```
@@ -100,7 +101,8 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 |---|---|---|
 | `poll_interval` | seconds between polls | 60 |
 | `alerts.fail_threshold` | consecutive failed polls before alerting | 2 |
-| `alerts.repeat_hours` | re-alert this often while still down (0 = off) | 1 |
+| `alerts.offline_repeat_hours` | re-alert this often while a cluster or node is still offline (0 = alert once per outage) | 0 |
+| `alerts.repeat_hours` | re-alert this often while drives are still unhealthy (0 = off) | 1 |
 | `alerts.stale_days` | Proxmox: alert when no update seen for N days (0 = off); per cluster `stale_days:` overrides | 30 |
 | `alerts.stale_reminder_days` | repeat the overdue alert this often | 7 |
 | `alerts.webhook_url_env`, `alerts.webhook_format` | Teams (or Slack-style) webhook; `teams` or `text` | `text` |
@@ -124,14 +126,19 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
 - **Buttons / links:** every alert carries **Open <cluster>** (the same address as the page's Open button: your SSO `link`, else the
   cluster `url`). Overdue-update alerts for Proxmox also get **Updates page (<node>)**, which jumps to that node's Updates tab.
   Email and text webhooks list the same links. `alerts.dashboard_url` adds an "Open dashboard" link.
-- **Reminders:** a problem that stays down re-alerts every `repeat_hours` ("still down after 3h"). Reminders are not added
-  to the history list. Overdue-update reminders repeat every `stale_reminder_days`.
+- **NO ANSWER or DOWN:** *NO ANSWER* (amber) means none of the cluster's addresses responded, which is what a power cut, an
+  internet outage or a VPN tunnel being down looks like (a host that is switched off looks the same from here). *DOWN* (red)
+  means the site is answering but something is wrong: a node offline, the connection refused, the login rejected, an
+  error page. If the site comes back but the cluster doesn't, the NO ANSWER is followed by one DOWN.
+- **Reminders:** a cluster or node being offline alerts once, then stays on **Active problems** until it recovers. Set
+  `offline_repeat_hours` to be reminded ("still down after 3h"). Unhealthy drives repeat every `repeat_hours`. Reminders
+  are not added to the history list. An alert that no channel accepted is retried every 5 minutes. Overdue-update reminders repeat every `stale_reminder_days`.
 - **Outages vs updates:** outages (unreachable, node offline, bad drives) use the main settings. Set `alerts.updates`
   to send overdue-update alerts to their own channel, without the @mention (so no phone push), and optionally without
   email. Example: a "Fleet Updates" channel with its own Workflow, `set-env TEAMS_UPDATES_WEBHOOK`, then under `alerts:`
   `updates: {webhook_url_env: TEAMS_UPDATES_WEBHOOK, email: false}`. Test with `python -m app.testalert --kind stale`.
-- **Silence from Teams or email:** with `alerts.dashboard_url` set, DOWN cards carry **Silence 4h** and **Silence until
-  fixed** buttons, and overdue cards carry **Silence 7d** and **Silence until updated**. A button opens a confirm page on the
+- **Silence from Teams or email:** with `alerts.dashboard_url` set, cards for problems that repeat carry **Silence 4h** and
+  **Silence until fixed** buttons (offline alerts only if `offline_repeat_hours` is set), and overdue cards carry **Silence 7d** and **Silence until updated**. A button opens a confirm page on the
   dashboard (log in, pick how long, Confirm). It does not silence on its own, because link previews and mail scanners open
   links too. Your phone needs to reach the dashboard (NetBird/VPN). Replying in Teams to mute is not possible with a
   Workflow webhook; see [`deploy/README.md`](deploy/README.md) for what that would take.
@@ -142,7 +149,7 @@ Secrets are never in this file. A line ending `_env` holds the **name** of a var
   is received"), save its URL with `set-env TEAMS_WEBHOOK`, set `webhook_url_env`, `webhook_format: teams`, and
   `teams_mention: you@yourdomain` (a mention is what makes Teams push to your phone). Details and fixes: [`deploy/README.md`](deploy/README.md).
 - **Email:** the `alerts.smtp` block (the sender address must be verified at your SMTP provider).
-- **Restarting the dashboard** re-alerts anything still down (the alert state is in memory; silences and history are saved).
+- **Restarting the dashboard** does not repeat alerts already sent: alert state, silences and history are all saved.
 - **Dead-man's switch:** [`deadman/README.md`](deadman/README.md) (self-hosted Healthchecks on a different machine/site).
 
 ## Accounts and permissions (read-only everywhere)

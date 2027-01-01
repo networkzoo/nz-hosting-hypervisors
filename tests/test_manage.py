@@ -114,7 +114,7 @@ def test_edit_keeps_secret_when_blank_and_cannot_rename_or_touch_config_yaml(cli
 def test_remove_drops_card_and_alert_state(client):
     client.post("/api/manage/clusters", json=good(), headers=H)
     eng = client.app.state.engine
-    eng.alerted.add("Site2|node|n2"); eng.fails["Site2|node|n2"] = 3
+    eng.alerted["Site2|node|n2"] = {"kind": "down", "first": 0, "last": 0, "sent": True}; eng.fails["Site2|node|n2"] = 3
     assert client.delete("/api/manage/clusters/Site2").status_code == 403            # header needed
     assert client.delete("/api/manage/clusters/Site2", headers=H).json()["ok"]
     assert client.get("/api/clusters").json() == [] and client.db.managed_clusters() == []

@@ -7,7 +7,8 @@ db_path: data/events.db
 
 alerts:
   fail_threshold: 2        # consecutive failed polls before alerting (avoids blips)
-  repeat_hours: 1          # re-alert this often while something stays down (0 = never repeat).
+  offline_repeat_hours: 0  # cluster or node offline: 0 = alert once per outage; 1 = remind every hour until it is back
+  repeat_hours: 1          # re-alert this often while drives stay unhealthy (0 = never repeat).
                            # Silence a problem from the dashboard to stop its reminders.
   stale_days: 30           # Proxmox only: alert if no update is seen for this many days (0 = off).
                            # Reminds every 7 days while overdue. Override per cluster with stale_days: N.
@@ -17,7 +18,7 @@ alerts:
   # webhook_format: teams            # "text" for Slack / Mattermost style webhooks
   # dashboard_url: https://dashboard.example.lan   # adds an "Open dashboard" button/link to alerts (cluster buttons are automatic)
   # teams_mention: you@yourdomain.com   # @mention these accounts on DOWN/overdue alerts so Teams pushes to your phone
-  #                                     # (dashboard_url also adds "Silence 4h / until fixed" buttons to alerts)
+  #                                     # (dashboard_url also adds "Silence 4h / until fixed" buttons to alerts that repeat)
   # Overdue updates are not outages: send them somewhere quieter. Leave a key out to reuse the main setting,
   # except teams_mention, which defaults to nobody (no phone push for updates).
   # updates:
